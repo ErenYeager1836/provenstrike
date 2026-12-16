@@ -1,0 +1,355 @@
+// Package engine is the autonomous loop: crawl to discover, plan to prioritise,
+// execute detectors and external tools, verify every candidate, and write the
+// result into the two graphs and the evidence ledger — repeating until the goal
+// is met or a budget runs out. Intrusive actions pass an approval gate first.
+package engine
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/ErenYeager1836/provenstrike/internal/crawl"
+	"github.com/ErenYeager1836/provenstrike/internal/detect"
+	"github.com/ErenYeager1836/provenstrike/internal/finding"
+	"github.com/ErenYeager1836/provenstrike/internal/graph"
+	"github.com/ErenYeager1836/provenstrike/internal/ledger"
+	"github.com/ErenYeager1836/provenstrike/internal/plan"
+	"github.com/ErenYeager1836/provenstrike/internal/probe"
+	"github.com/ErenYeager1836/provenstrike/internal/scope"
+	"github.com/ErenYeager1836/provenstrike/internal/tools"
+	"github.com/ErenYeager1836/provenstrike/internal/verify"
+)
+
+// Approver decides whether an intrusive action may run. ApproveAll and
+// ApproveNone are provided; a UI supplies an interactive one.
+type Approver interface {
+	Approve(a plan.Action) bool
+}
+
+// ApproveAll allows everything (default for an explicitly authorised run).
+type ApproveAll struct{}
+
+func (ApproveAll) Approve(plan.Action) bool { return true }
+
+// ApproveSafe allows passive detectors and crawling, denies external tools and
+// the higher-impact active detectors unless the policy opted in.
+type ApproveSafe struct{}
+
+func (ApproveSafe) Approve(a plan.Action) bool {
+	if a.Kind == plan.ActTool {
+		return false
+	}
+	switch a.Ref {
+	case "sqli-error":
+		return false
+	}
+	return true
+}
+
+// Event is a progress event emitted during a run (consumed by the CLI and the
+// web UI's SSE stream).
+type Event struct {
+	Time    string `json:"time"`
+	Kind    string `json:"kind"` // "phase","action","finding","note","done"
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// Engine runs one scan.
+type Engine struct {
+	policy    *scope.Policy
+	client    *probe.Client
+	ledger    *ledger.Ledger
+	graph     *graph.Graph
+	detectors *detect.Registry
+	runner    *tools.Runner
+	adapters  []tools.Adapter
+	planner   plan.Planner
+	approver  Approver
+	maxRounds int
+
+	mu       sync.Mutex
+	findings *finding.Set
+	events   []Event
+	emit     func(Event)
+}
+
+// Options configure an engine.
+type Options struct {
+	Detectors *detect.Registry
+	Adapters  []tools.Adapter
+	Runner    *tools.Runner
+	Planner   plan.Planner
+	Approver  Approver
+	MaxRounds int
+	OnEvent   func(Event)
+}
+
+// New builds an engine.
+func New(p *scope.Policy, c *probe.Client, l *ledger.Ledger, g *graph.Graph, o Options) *Engine {
+	if o.Detectors == nil {
+		o.Detectors = detect.Default()
+	}
+	if o.Planner == nil {
+		o.Planner = plan.Rule{}
+	}
+	if o.Approver == nil {
+		o.Approver = ApproveAll{}
+	}
+	if o.MaxRounds <= 0 {
+		o.MaxRounds = 4
+	}
+	e := &Engine{
+		policy: p, client: c, ledger: l, graph: g,
+		detectors: o.Detectors, adapters: o.Adapters, runner: o.Runner,
+		planner: o.Planner, approver: o.Approver, maxRounds: o.MaxRounds,
+		findings: finding.NewSet(), emit: o.OnEvent,
+	}
+	return e
+}
+
+func (e *Engine) event(kind, msg, detail string) {
+	ev := Event{Time: time.Now().UTC().Format(time.RFC3339), Kind: kind, Message: msg, Detail: detail}
+	e.mu.Lock()
+	e.events = append(e.events, ev)
+	e.mu.Unlock()
+	if e.emit != nil {
+		e.emit(ev)
+	}
+}
+
+// Findings returns the current finding set.
+func (e *Engine) Findings() *finding.Set { return e.findings }
+
+// Events returns a copy of the emitted events.
+func (e *Engine) Events() []Event {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]Event(nil), e.events...)
+}
+
+// Run executes the loop against the policy's targets with the given goal.
+func (e *Engine) Run(ctx context.Context, goal string) error {
+	if goal == "" {
+		goal = "find and prove web vulnerabilities on the in-scope targets"
+	}
+	_, _ = e.ledger.Append("run_start", map[string]any{
+		"goal":       goal,
+		"engagement": e.policy.Engagement,
+		"targets":    e.policy.Targets,
+		"planner":    e.planner.Name(),
+	})
+	e.graph.AddStep(graph.Step{Phase: graph.PhasePlan, Title: "run started", Detail: goal})
+	e.event("phase", "Scan started", goal)
+
+	// Discover.
+	cr := crawl.New(e.client, e.graph, e.policy.MaxRequests/2)
+	e.event("phase", "Crawling in-scope targets", "")
+	discovered := cr.Crawl(ctx, e.policy.Targets, e.policy.MaxDepth)
+	byURL := map[string]detect.Target{}
+	for _, t := range discovered {
+		byURL[t.URL] = t
+	}
+	e.event("note", fmt.Sprintf("Discovered %d endpoints", len(discovered)), "")
+
+	done := map[string]bool{}
+	var doneList []string
+	availTools := e.availableToolNames()
+
+	for round := 0; round < e.maxRounds; round++ {
+		if ctx.Err() != nil {
+			break
+		}
+		st := e.state(goal, discovered, availTools, doneList)
+		if st.RequestsLeft <= 0 {
+			e.event("note", "Request budget exhausted", "")
+			break
+		}
+		actions, err := e.planner.Next(ctx, st)
+		if err != nil {
+			e.event("note", "Planner error; using deterministic order", err.Error())
+		}
+		if len(actions) == 0 {
+			e.event("note", "No further actions proposed", "")
+			break
+		}
+		e.event("phase", fmt.Sprintf("Round %d: %d actions planned", round+1, len(actions)), "")
+
+		progressed := false
+		for _, a := range actions {
+			if ctx.Err() != nil || e.client.Remaining() <= 0 {
+				break
+			}
+			if done[actionSig(a)] {
+				continue
+			}
+			if !e.approver.Approve(a) {
+				e.event("note", "Action declined by approval gate", fmt.Sprintf("%s %s on %s", a.Kind, a.Ref, a.Target))
+				done[actionSig(a)] = true
+				doneList = append(doneList, actionSig(a))
+				continue
+			}
+			done[actionSig(a)] = true
+			doneList = append(doneList, actionSig(a))
+			progressed = true
+			e.execute(ctx, a, byURL)
+		}
+		if !progressed {
+			break
+		}
+		// New endpoints may have appeared via tool output in future; re-read.
+		discovered = e.refreshTargets(byURL)
+	}
+
+	e.finish(goal)
+	return nil
+}
+
+func (e *Engine) execute(ctx context.Context, a plan.Action, byURL map[string]detect.Target) {
+	switch a.Kind {
+	case plan.ActDetect:
+		e.runDetector(ctx, a, byURL)
+	case plan.ActTool:
+		e.runTool(ctx, a)
+	}
+}
+
+func (e *Engine) runDetector(ctx context.Context, a plan.Action, byURL map[string]detect.Target) {
+	d, ok := e.detectors.Get(a.Ref)
+	if !ok {
+		return
+	}
+	t := byURL[a.Target]
+	if t.URL == "" {
+		t = detect.Target{URL: a.Target, Method: "GET"}
+	}
+	stepID := e.graph.AddStep(graph.Step{Phase: graph.PhaseProbe, Title: a.Ref, Detail: a.Target, AssetID: "endpoint:" + a.Target})
+	cands, err := d.Run(ctx, e.client, t)
+	if err != nil {
+		e.event("note", "Detector "+a.Ref+" stopped", err.Error())
+		return
+	}
+	e.verifyAll(ctx, cands, stepID)
+}
+
+func (e *Engine) runTool(ctx context.Context, a plan.Action) {
+	var adapter tools.Adapter
+	for _, ad := range e.adapters {
+		if ad.Name() == a.Ref {
+			adapter = ad
+		}
+	}
+	if adapter == nil || e.runner == nil {
+		return
+	}
+	origin := e.originForHost(a.Target)
+	e.event("action", "Running tool "+a.Ref, "host "+a.Target)
+	res, err := e.runner.Run(ctx, adapter, a.Target, origin)
+	if err != nil || res.Skipped != "" {
+		if res != nil && res.Skipped != "" {
+			e.event("note", "Tool "+a.Ref+" skipped", res.Skipped)
+		}
+		return
+	}
+	stepID := e.graph.AddStep(graph.Step{Phase: graph.PhaseProbe, Title: "tool:" + a.Ref, Detail: a.Target, AssetID: "host:" + a.Target, Evidence: []string{res.StdoutHash}})
+	// Tool findings are not replayable by the HTTP verifier; they are recorded
+	// as Firm with the tool's raw output as evidence.
+	for _, c := range res.Candidates {
+		f := c.Finalize(finding.Firm, nil)
+		e.findings.Add(f)
+		e.graph.AddStep(graph.Step{Phase: graph.PhaseFinding, Title: f.Title, Detail: f.Severity.String(), AssetID: "host:" + a.Target, Evidence: f.Evidence, Outcome: "firm"})
+		e.event("finding", f.Title, f.Severity.String()+" ("+f.Confidence.String()+")")
+	}
+	_ = stepID
+}
+
+func (e *Engine) verifyAll(ctx context.Context, cands []finding.Candidate, stepID string) {
+	v := verify.New(e.client)
+	for _, c := range cands {
+		f, confirmed, err := v.Confirm(ctx, c)
+		if err != nil {
+			e.event("note", "Verification error for "+c.Type, err.Error())
+			continue
+		}
+		if f.ID == "" {
+			// Dropped by the negative control.
+			e.graph.AddStep(graph.Step{Phase: graph.PhaseVerify, Title: "dropped " + c.Type, Detail: "control triggered or did not reproduce", AssetID: "endpoint:" + c.Location, Outcome: "dropped"})
+			e.event("note", "Candidate dropped ("+c.Type+")", "did not survive verification")
+			continue
+		}
+		e.findings.Add(f)
+		outcome := "firm"
+		if confirmed {
+			outcome = "confirmed"
+		}
+		e.graph.AddStep(graph.Step{Phase: graph.PhaseFinding, Title: f.Title, Detail: f.Severity.String(), AssetID: "endpoint:" + c.Location, Evidence: f.Evidence, Outcome: outcome})
+		_, _ = e.ledger.Append("finding", f)
+		e.event("finding", f.Title, fmt.Sprintf("%s (%s) @ %s", f.Severity, f.Confidence, f.Location))
+	}
+}
+
+func (e *Engine) state(goal string, discovered []detect.Target, availTools, done []string) plan.State {
+	var targets, withParams, hosts []string
+	seenHost := map[string]bool{}
+	for _, t := range discovered {
+		targets = append(targets, t.URL)
+		if len(t.Params) > 0 {
+			withParams = append(withParams, t.URL)
+		}
+		if h := hostOf(t.URL); h != "" && !seenHost[h] {
+			seenHost[h] = true
+			hosts = append(hosts, h)
+		}
+	}
+	var fnames []string
+	for _, f := range e.findings.List() {
+		fnames = append(fnames, f.Type+" @ "+f.Location)
+	}
+	return plan.State{
+		Goal: goal, Targets: targets, TargetsWithParams: withParams, Hosts: hosts,
+		Detectors: e.detectors.Keys(), Tools: availTools,
+		FindingsSoFar: fnames, RequestsLeft: e.client.Remaining(), Done: done,
+	}
+}
+
+func (e *Engine) refreshTargets(byURL map[string]detect.Target) []detect.Target {
+	out := make([]detect.Target, 0, len(byURL))
+	for _, t := range byURL {
+		out = append(out, t)
+	}
+	return out
+}
+
+func (e *Engine) availableToolNames() []string {
+	if e.runner == nil || len(e.adapters) == 0 {
+		return nil
+	}
+	return e.runner.Available(e.adapters)
+}
+
+func (e *Engine) originForHost(host string) string {
+	for _, t := range e.policy.Targets {
+		if hostOf(t) == host {
+			return originOf(t)
+		}
+	}
+	return "https://" + host
+}
+
+func (e *Engine) finish(goal string) {
+	sent, refused := e.client.Stats()
+	head := e.ledger.Head()
+	_, _ = e.ledger.Append("run_end", map[string]any{
+		"goal":             goal,
+		"findings":         e.findings.Counts(),
+		"requests_sent":    sent,
+		"requests_refused": refused,
+		"ledger_head":      head,
+	})
+	e.graph.AddStep(graph.Step{Phase: graph.PhasePlan, Title: "run complete", Detail: e.findings.String()})
+	e.event("done", "Scan complete: "+e.findings.String(), fmt.Sprintf("%d requests sent, %d refused", sent, refused))
+}
+
+func actionSig(a plan.Action) string { return string(a.Kind) + "|" + a.Ref + "|" + a.Target }

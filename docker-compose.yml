@@ -1,0 +1,17 @@
+# Run the provenstrike web console against a policy mounted into the container.
+# Scope still comes entirely from the policy file; the container grants no extra
+# reach. Bind only to localhost on the host.
+services:
+  provenstrike:
+    build: .
+    command: ["serve", "-policy", "/work/policy.json", "-addr", "0.0.0.0:8787"]
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./policy.json:/work/policy.json:ro
+    environment:
+      # Optional LLM planner and ledger sealing:
+      # PROVENSTRIKE_LLM_PROVIDER: anthropic
+      # PROVENSTRIKE_LLM_API_KEY: ${ANTHROPIC_API_KEY}
+      # PROVENSTRIKE_LEDGER_KEY: ${PROVENSTRIKE_LEDGER_KEY}
+      PROVENSTRIKE_LLM_PROVIDER: ""

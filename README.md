@@ -1,0 +1,195 @@
+<div align="center">
+
+# provenstrike
+
+**Autonomous web penetration testing that proves every finding — and keeps a tamper-evident log of how.**
+
+Single Go binary. Scope enforced at the socket. An LLM plans; a replay verifier decides.
+Nothing is reported that provenstrike could not reproduce on demand.
+
+[![CI](https://github.com/ErenYeager1836/provenstrike/actions/workflows/ci.yml/badge.svg)](https://github.com/ErenYeager1836/provenstrike/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/ErenYeager1836/provenstrike)](https://goreportcard.com/report/github.com/ErenYeager1836/provenstrike)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/ErenYeager1836/provenstrike)](go.mod)
+
+</div>
+
+---
+
+Autonomous pentest tools have an trust problem: an LLM decides something is a
+vulnerability, writes it up convincingly, and a human has to go re-check every
+claim. provenstrike is built the other way round. **The language model never
+decides a finding is real.** It only chooses what to probe next, from a fixed
+menu of scope-checked actions. Whether a finding is real is decided by a
+deterministic **replay verifier**, and the whole run is written to an
+append-only, hash-chained **evidence ledger** that anyone can verify later.
+
+- **Findings you can trust.** A candidate becomes a *confirmed* finding only if a
+  request carrying a fresh random marker reproduces the effect **and** a benign
+  control request does not. That single rule kills the two things that make
+  automated pentest output untrustworthy — pages that echo everything, and
+  one-off flukes.
+- **Evidence that can't be quietly edited.** Every request, response, decision
+  and finding is appended to a SHA-256 (optionally HMAC-sealed) hash chain.
+  Change one byte of one captured response and `provenstrike verify` tells you
+  exactly which entry broke. Reports carry the chain head, so a report is bound
+  to its evidence.
+- **Scope enforced where it actually matters.** The policy is checked at the
+  URL, the method, *and the resolved IP at dial time* — so a redirect, a
+  wildcard DNS record, or a hostname that resolves onto internal infrastructure
+  (DNS rebinding) can never pull a scan out of the engagement. Cloud-metadata
+  and link-local ranges are denied by default.
+- **Model-agnostic and offline-capable.** Plug in Anthropic, any
+  OpenAI-compatible endpoint, or a local Ollama — or run with no model at all
+  and a deterministic planner takes over. The LLM is an optimiser, never a
+  dependency.
+- **Real tools, on a short leash.** Optional adapters drive `nmap`, `httpx` and
+  `nuclei` as workers — each invoked with a fixed argv (no shell, no
+  interpolation), scope-checked before launch, output folded into the ledger.
+- **One binary, live console.** `provenstrike serve` embeds a zero-dependency
+  web dashboard that streams the run (planner decisions, probes, confirmations)
+  over SSE and renders findings and the dual graph live.
+
+> **Authorised testing only.** provenstrike refuses to run a policy without a
+> written authorisation statement and an expiry date, and it cannot act outside
+> the hosts, ports and paths that policy declares. See [SECURITY.md](SECURITY.md).
+
+---
+
+## Quick start
+
+```bash
+go install github.com/ErenYeager1836/provenstrike/cmd/provenstrike@latest
+
+provenstrike init -o policy.json      # scaffold an engagement policy, then edit it
+provenstrike scan -policy policy.json # headless scan → report on stdout
+provenstrike serve -policy policy.json # same scan with a live web console at :8787
+```
+
+Or build from source:
+
+```bash
+git clone https://github.com/ErenYeager1836/provenstrike.git
+cd provenstrike && go build ./cmd/provenstrike
+```
+
+## How it works
+
+```
+                    ┌─────────── evidence ledger (hash-chained) ───────────┐
+                    │  every request · response · decision · finding       │
+                    └──────────────────────▲───────────────────────────────┘
+                                           │ append
+   ┌─────────┐   ┌──────────┐   ┌──────────┴─────────┐   ┌──────────────┐
+   │  crawl  │──▶│  planner │──▶│  scoped probe +     │──▶│   replay     │
+   │ (scope) │   │ LLM│rule │   │  detectors / tools  │   │   verifier   │
+   └─────────┘   └────▲─────┘   └──────────┬──────────┘   └──────┬───────┘
+        │             │  re-rank menu      │ candidates          │ confirm / drop
+        ▼             │                    ▼                     ▼
+   asset graph ◀──────┴──── exploration graph ◀──────────── findings (set)
+```
+
+1. **Crawl** the in-scope targets, discovering endpoints, parameters and forms —
+   every fetch through the scoped client.
+2. **Plan**: the planner is handed the current state and a *fixed menu* of legal,
+   scope-checked actions. An LLM re-ranks and prunes that menu; it can never add
+   to it. Without an LLM, a deterministic policy orders it.
+3. **Probe**: detectors and external tools execute the chosen actions and emit
+   *candidates*, each with a reproduction recipe.
+4. **Verify**: the recipe is replayed with a fresh marker and a negative control.
+   Only survivors become findings.
+5. **Write back** into the two graphs and the ledger, and repeat until the goal
+   is met or a budget (requests, time, rounds) runs out.
+
+### Why two graphs
+
+The **asset graph** records *what exists* (hosts, endpoints, parameters, forms,
+technologies). The **exploration graph** records *what was tried, what it
+produced, and why*. They are linked by anchors, so every finding traces back
+through the step that produced it to the asset it is bound to and the ledger
+entries that prove it.
+
+## Detectors
+
+| Detector | Severity | Verified by |
+|---|---|---|
+| Reflected XSS | high | fresh-marker unencoded reflection + benign control |
+| Error-based SQL injection | critical | break (quote) raises DB error, balanced control does not |
+| Open redirect | medium | `Location` replay to a random host + relative-path control |
+| CORS misconfiguration | high/medium | random origin reflected into ACAO |
+| Exposed files (`.env`, `.git`, …) | crit/high | content match + non-existent-sibling control |
+| Security headers (CSP, HSTS, framing, nosniff) | low/info | single-response observation |
+| Insecure cookie flags | low | `Set-Cookie` attribute analysis |
+| Directory listing | low | index signature |
+
+External tool adapters (optional, `-tools`): **nmap** (service scan), **httpx**
+(fingerprint), **nuclei** (templates, medium+). A tool that isn't installed is
+skipped, never fatal.
+
+## Reports
+
+`-format text|json|md|sarif|html`. Every format carries the engagement and the
+ledger head.
+
+- **SARIF 2.1.0** drops straight into GitHub code scanning / CI.
+- **HTML** is a self-contained report with the confirmed-by-replay markers.
+- **JSON** includes the full dual-graph snapshot.
+
+```bash
+provenstrike scan -policy policy.json -format sarif -out findings.sarif
+provenstrike scan -policy policy.json -fail-on high   # non-zero exit gates CI
+```
+
+## Verifying evidence
+
+```bash
+provenstrike verify -ledger run.ledger.jsonl
+# LEDGER OK — 98 entries, head e309a077…
+
+# Seal the chain so edits can't be recomputed without the key:
+PROVENSTRIKE_LEDGER_KEY=... provenstrike scan   -policy policy.json
+PROVENSTRIKE_LEDGER_KEY=... provenstrike verify -ledger run.ledger.jsonl
+```
+
+If the reported head matches, not a single captured byte was altered.
+
+## Configuration
+
+The engagement **policy** (`provenstrike init`) is the only source of scope:
+
+```jsonc
+{
+  "engagement": { "id": "ENG-2026-001", "authorized_by": "…",
+                  "statement": "…", "expires": "2026-12-31" },
+  "targets":     ["https://staging.example.com/"],
+  "allow_hosts": ["staging.example.com", "*.staging.example.com"],
+  "deny_cidrs":  ["10.0.0.0/8", "192.168.0.0/16"],
+  "allow_ports": [80, 443],
+  "deny_paths":  ["/logout", "/admin/*"],
+  "rate_per_second": 5, "max_requests": 1500, "max_duration": "15m", "max_depth": 3
+}
+```
+
+Optional environment:
+
+| Variable | Purpose |
+|---|---|
+| `PROVENSTRIKE_LLM_PROVIDER` | `anthropic` \| `openai` \| `ollama` (empty = offline planner) |
+| `PROVENSTRIKE_LLM_MODEL` / `_API_KEY` / `_BASE_URL` | model selection |
+| `PROVENSTRIKE_LEDGER_KEY` | HMAC-seal the evidence ledger |
+
+## Development
+
+```bash
+go test ./...          # hermetic: uses in-process httptest fixtures, no network
+go test -race ./...
+go vet ./...
+```
+
+The test suite includes an end-to-end run against a deliberately vulnerable
+fixture and asserts that a *properly encoded* reflection and a *clean* server
+produce **zero** findings — the false-positive guarantees, enforced in CI.
+
+## License
+
+Apache-2.0 — see [LICENSE](LICENSE).

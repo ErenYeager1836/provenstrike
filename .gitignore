@@ -1,0 +1,13 @@
+/provenstrike
+/dist/
+*.ledger
+*.ledger.jsonl
+runs/
+*.out
+coverage.txt
+.env
+
+# CI self-scan artifacts
+ci.ledger.jsonl
+ci-report.json
+/provenstrike

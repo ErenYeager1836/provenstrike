@@ -1,0 +1,8 @@
+{
+  "engagement": {"id": "CI", "authorized_by": "ci", "statement": "ci self-test", "expires": "2999-01-01"},
+  "targets": ["http://127.0.0.1:9099/"],
+  "allow_hosts": ["127.0.0.1"],
+  "allow_cidrs": ["127.0.0.0/8"],
+  "allow_ports": [9099],
+  "rate_per_second": 1000, "max_requests": 300, "max_depth": 2
+}

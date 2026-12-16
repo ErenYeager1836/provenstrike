@@ -1,0 +1,283 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/ErenYeager1836/provenstrike/internal/engine"
+	"github.com/ErenYeager1836/provenstrike/internal/finding"
+	"github.com/ErenYeager1836/provenstrike/internal/ledger"
+	"github.com/ErenYeager1836/provenstrike/internal/report"
+	"github.com/ErenYeager1836/provenstrike/internal/run"
+	"github.com/ErenYeager1836/provenstrike/internal/server"
+)
+
+func cmdScan(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	policy := fs.String("policy", "", "engagement policy file (required)")
+	goal := fs.String("goal", "", "natural-language goal for the planner")
+	format := fs.String("format", "text", "text|json|md|sarif|html")
+	out := fs.String("out", "", "write the report to this file instead of stdout")
+	ledgerFile := fs.String("ledger", "", "evidence ledger path (default: timestamped)")
+	useTools := fs.Bool("tools", false, "run external tools (nmap/httpx/nuclei) if installed")
+	safe := fs.Bool("safe", false, "safe mode: skip external tools and higher-impact active checks")
+	rounds := fs.Int("rounds", 4, "maximum planning rounds")
+	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
+	failOn := fs.String("fail-on", "", "exit non-zero if a confirmed finding reaches this severity (low|medium|high|critical)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *policy == "" {
+		return fmt.Errorf("-policy is required (see `provenstrike init`)")
+	}
+
+	quiet := *format != "text" && *out == ""
+	onEvent := func(ev engine.Event) {
+		if quiet {
+			return
+		}
+		line := fmt.Sprintf("[%-7s] %s", ev.Kind, ev.Message)
+		if ev.Detail != "" {
+			line += " — " + ev.Detail
+		}
+		fmt.Fprintln(os.Stderr, line)
+	}
+
+	r, err := run.Prepare(run.Config{
+		PolicyFile: *policy, Goal: *goal, LedgerFile: *ledgerFile, Version: version,
+		SafeMode: *safe, UseTools: *useTools, MaxRounds: *rounds, InsecureTLS: *insecure,
+		OnEvent: onEvent,
+	})
+	if err != nil {
+		return err
+	}
+	if !quiet {
+		fmt.Fprintf(os.Stderr, "provenstrike %s — engagement %s, planner %s\n", version, r.Policy.Engagement.ID, r.PlannerName())
+	}
+	if err := r.Execute(ctx); err != nil {
+		return err
+	}
+	rep := r.Report()
+
+	w := os.Stdout
+	if *out != "" {
+		f, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w = f
+	}
+	switch *format {
+	case "json":
+		if err := rep.JSON(w); err != nil {
+			return err
+		}
+	case "md", "markdown":
+		if err := rep.Markdown(w); err != nil {
+			return err
+		}
+	case "sarif":
+		if err := rep.SARIF(w); err != nil {
+			return err
+		}
+	case "html":
+		if err := rep.HTML(w); err != nil {
+			return err
+		}
+	default:
+		printText(rep)
+	}
+	if *out != "" {
+		fmt.Fprintf(os.Stderr, "report written to %s\n", *out)
+	}
+	fmt.Fprintf(os.Stderr, "evidence ledger: %s (head %s)\n", r.LedgerFile(), rep.LedgerHead)
+
+	if *failOn != "" {
+		threshold, ok := finding.ParseSeverity(*failOn)
+		if !ok {
+			return fmt.Errorf("invalid -fail-on severity %q", *failOn)
+		}
+		if r.Engine.Findings().Highest() >= threshold {
+			return fmt.Errorf("confirmed findings at or above %s severity", threshold)
+		}
+	}
+	return nil
+}
+
+func printText(rep report.Report) {
+	fmt.Printf("\nprovenstrike %s — engagement %s\n", rep.Version, rep.Engagement.ID)
+	fmt.Printf("targets: %s\n", strings.Join(rep.Targets, ", "))
+	fmt.Printf("evidence ledger head: %s\n\n", rep.LedgerHead)
+	order := []string{"critical", "high", "medium", "low", "info"}
+	parts := make([]string, 0, len(order))
+	for _, s := range order {
+		parts = append(parts, fmt.Sprintf("%s=%d", s, rep.Counts[s]))
+	}
+	fmt.Printf("summary: %s\n", strings.Join(parts, " "))
+	fmt.Printf("requests: %d sent, %d refused by scope\n\n", rep.Stats.RequestsSent, rep.Stats.RequestsRefused)
+	if len(rep.Findings) == 0 {
+		fmt.Println("no findings.")
+		return
+	}
+	for i, f := range rep.Findings {
+		mark := f.Confidence.String()
+		if f.Verify != nil {
+			mark = "CONFIRMED by replay"
+		}
+		fmt.Printf("%d. [%s] %s  (%s)\n", i+1, strings.ToUpper(f.Severity.String()), f.Title, mark)
+		loc := f.Location
+		if f.Param != "" {
+			loc += "  param=" + f.Param
+		}
+		fmt.Printf("   %s\n", loc)
+		if f.CWE != "" {
+			fmt.Printf("   %s", f.CWE)
+			if f.OWASP != "" {
+				fmt.Printf("  OWASP %s", f.OWASP)
+			}
+			fmt.Println()
+		}
+		fmt.Printf("   %s\n\n", f.Summary)
+	}
+}
+
+func cmdServe(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	policy := fs.String("policy", "", "engagement policy file (required)")
+	goal := fs.String("goal", "", "natural-language goal for the planner")
+	addr := fs.String("addr", "127.0.0.1:8787", "listen address")
+	useTools := fs.Bool("tools", false, "run external tools (nmap/httpx/nuclei) if installed")
+	safe := fs.Bool("safe", false, "safe mode")
+	rounds := fs.Int("rounds", 4, "maximum planning rounds")
+	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *policy == "" {
+		return fmt.Errorf("-policy is required")
+	}
+	srv := server.New(run.Config{
+		PolicyFile: *policy, Goal: *goal, Version: version,
+		SafeMode: *safe, UseTools: *useTools, MaxRounds: *rounds, InsecureTLS: *insecure,
+	})
+	fmt.Fprintf(os.Stderr, "provenstrike console on http://%s — scan starts automatically\n", *addr)
+	return srv.ListenAndServe(ctx, *addr)
+}
+
+func cmdVerify(args []string) error {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	ledgerFile := fs.String("ledger", "", "evidence ledger file (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *ledgerFile == "" {
+		return fmt.Errorf("-ledger is required")
+	}
+	f, err := os.Open(*ledgerFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var key []byte
+	if k := os.Getenv("PROVENSTRIKE_LEDGER_KEY"); k != "" {
+		key = []byte(k)
+	}
+	res, err := ledger.Verify(f, key)
+	if err != nil {
+		fmt.Printf("LEDGER INVALID after %d entries: %v\n", res.Entries, err)
+		return fmt.Errorf("verification failed")
+	}
+	fmt.Printf("LEDGER OK — %d entries, head %s\n", res.Entries, res.Head)
+	for kind, n := range res.Kinds {
+		fmt.Printf("  %-18s %d\n", kind, n)
+	}
+	if len(key) == 0 {
+		fmt.Println("note: no PROVENSTRIKE_LEDGER_KEY set; this is a plain SHA-256 chain (integrity, not authenticity).")
+	}
+	return nil
+}
+
+func cmdReport(args []string) error {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	ledgerFile := fs.String("ledger", "", "evidence ledger file (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *ledgerFile == "" {
+		return fmt.Errorf("-ledger is required")
+	}
+	f, err := os.Open(*ledgerFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var key []byte
+	if k := os.Getenv("PROVENSTRIKE_LEDGER_KEY"); k != "" {
+		key = []byte(k)
+	}
+	res, err := ledger.Verify(f, key)
+	if err != nil {
+		return fmt.Errorf("ledger did not verify (%d entries): %w", res.Entries, err)
+	}
+	fmt.Printf("Verified ledger %s\n  %d entries, head %s\n\n", *ledgerFile, res.Entries, res.Head)
+	fmt.Println("Entry kinds:")
+	for kind, n := range res.Kinds {
+		fmt.Printf("  %-18s %d\n", kind, n)
+	}
+	fmt.Println("\nFindings and full report are emitted by `provenstrike scan`; this command confirms the evidence behind one.")
+	return nil
+}
+
+func cmdInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	out := fs.String("o", "policy.json", "output path")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if _, err := os.Stat(*out); err == nil {
+		return fmt.Errorf("%s already exists", *out)
+	}
+	if err := os.WriteFile(*out, []byte(samplePolicy), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s — edit the engagement block and targets before scanning.\n", *out)
+	return nil
+}
+
+func readLine() string {
+	s := bufio.NewScanner(os.Stdin)
+	if s.Scan() {
+		return strings.TrimSpace(s.Text())
+	}
+	return ""
+}
+
+const samplePolicy = `{
+  "engagement": {
+    "id": "ENG-2026-001",
+    "authorized_by": "Jane Client, CTO, Example Corp",
+    "statement": "Written authorisation to test the staging environment for the period below.",
+    "expires": "2026-12-31"
+  },
+  "targets": ["https://staging.example.com/"],
+  "allow_hosts": ["staging.example.com", "*.staging.example.com"],
+  "allow_cidrs": [],
+  "deny_hosts": ["admin.example.com"],
+  "deny_cidrs": ["10.0.0.0/8", "192.168.0.0/16"],
+  "allow_ports": [80, 443],
+  "deny_paths": ["/logout", "/admin/delete/*"],
+  "safe_methods_only": false,
+  "rate_per_second": 5,
+  "max_requests": 1500,
+  "max_duration": "15m",
+  "max_depth": 3,
+  "headers": {
+    "X-Provenstrike": "authorised-test ENG-2026-001"
+  }
+}
+`

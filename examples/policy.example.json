@@ -1,0 +1,18 @@
+{
+  "engagement": {
+    "id": "ENG-2026-001",
+    "authorized_by": "Jane Client, CTO, Example Corp",
+    "statement": "Written authorisation to test the staging environment for the period below.",
+    "expires": "2026-12-31"
+  },
+  "targets": ["https://staging.example.com/"],
+  "allow_hosts": ["staging.example.com", "*.staging.example.com"],
+  "deny_hosts": ["admin.example.com"],
+  "deny_cidrs": ["10.0.0.0/8", "192.168.0.0/16"],
+  "allow_ports": [80, 443],
+  "deny_paths": ["/logout", "/admin/*"],
+  "rate_per_second": 5,
+  "max_requests": 1500,
+  "max_duration": "15m",
+  "max_depth": 3
+}
