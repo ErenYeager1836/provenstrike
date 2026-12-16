@@ -46,6 +46,14 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 - **Real tools, on a short leash.** Optional adapters drive `nmap`, `httpx` and
   `nuclei` as workers — each invoked with a fixed argv (no shell, no
   interpolation), scope-checked before launch, output folded into the ledger.
+  With `-isolate` each tool runs in an **ephemeral, hardened container**
+  (read-only root, all capabilities dropped, no-new-privileges, non-root,
+  pid/memory/cpu-capped, no host mounts), the way ARTEX isolates its per-task
+  workers.
+- **Recording MITM proxy.** `provenstrike proxy` turns manual testing into
+  evidence: point a browser at it, trust the locally generated CA, and every
+  in-scope request — HTTP or HTTPS, intercepted with on-the-fly certificates —
+  is scope-checked at dial time and written to the same tamper-evident ledger.
 - **One binary, live console.** `provenstrike serve` embeds a zero-dependency
   web dashboard that streams the run (planner decisions, probes, confirmations)
   over SSE and renders findings and the dual graph live.
@@ -124,7 +132,31 @@ entries that prove it.
 
 External tool adapters (optional, `-tools`): **nmap** (service scan), **httpx**
 (fingerprint), **nuclei** (templates, medium+). A tool that isn't installed is
-skipped, never fatal.
+skipped, never fatal. Add `-isolate` to run each tool inside a hardened,
+ephemeral container instead of on the host:
+
+```bash
+provenstrike scan -policy policy.json -tools -isolate            # docker, bridge net
+provenstrike scan -policy policy.json -tools -isolate -network host   # localhost targets
+```
+
+Each container runs with `--read-only --cap-drop ALL --security-opt
+no-new-privileges --user 10001 --pids-limit 256 --memory 512m --cpus 1` and no
+host mounts. The host is scope-checked **before** any container is started.
+
+## Manual testing as evidence — the recording proxy
+
+```bash
+provenstrike proxy -policy policy.json -addr 127.0.0.1:8080 -ca-dir ./ca
+# point your browser's HTTP/HTTPS proxy at 127.0.0.1:8080
+# trust the CA from http://127.0.0.1:8080/provenstrike-ca.pem
+```
+
+Every request the proxy forwards is scope-checked at dial time (out-of-scope
+hosts are refused and logged) and appended to the evidence ledger as a
+`proxy_exchange` — credentials and cookies redacted. HTTPS is intercepted with
+leaf certificates minted on the fly and signed by the local CA. The ledger it
+writes is verified by the same `provenstrike verify`.
 
 ## Reports
 

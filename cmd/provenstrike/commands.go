@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/ErenYeager1836/provenstrike/internal/engine"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
 	"github.com/ErenYeager1836/provenstrike/internal/ledger"
+	"github.com/ErenYeager1836/provenstrike/internal/proxy"
 	"github.com/ErenYeager1836/provenstrike/internal/report"
 	"github.com/ErenYeager1836/provenstrike/internal/run"
+	"github.com/ErenYeager1836/provenstrike/internal/scope"
 	"github.com/ErenYeager1836/provenstrike/internal/server"
 )
 
@@ -24,6 +27,9 @@ func cmdScan(ctx context.Context, args []string) error {
 	out := fs.String("out", "", "write the report to this file instead of stdout")
 	ledgerFile := fs.String("ledger", "", "evidence ledger path (default: timestamped)")
 	useTools := fs.Bool("tools", false, "run external tools (nmap/httpx/nuclei) if installed")
+	isolate := fs.Bool("isolate", false, "run external tools in hardened containers (needs docker/podman)")
+	runtime := fs.String("runtime", "", "container runtime for -isolate (docker|podman; default auto)")
+	network := fs.String("network", "", "container network mode for -isolate (bridge|host; default bridge)")
 	safe := fs.Bool("safe", false, "safe mode: skip external tools and higher-impact active checks")
 	rounds := fs.Int("rounds", 4, "maximum planning rounds")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
@@ -49,8 +55,8 @@ func cmdScan(ctx context.Context, args []string) error {
 
 	r, err := run.Prepare(run.Config{
 		PolicyFile: *policy, Goal: *goal, LedgerFile: *ledgerFile, Version: version,
-		SafeMode: *safe, UseTools: *useTools, MaxRounds: *rounds, InsecureTLS: *insecure,
-		OnEvent: onEvent,
+		SafeMode: *safe, UseTools: *useTools, Isolate: *isolate, Runtime: *runtime, Network: *network,
+		MaxRounds: *rounds, InsecureTLS: *insecure, OnEvent: onEvent,
 	})
 	if err != nil {
 		return err
@@ -152,6 +158,9 @@ func cmdServe(ctx context.Context, args []string) error {
 	goal := fs.String("goal", "", "natural-language goal for the planner")
 	addr := fs.String("addr", "127.0.0.1:8787", "listen address")
 	useTools := fs.Bool("tools", false, "run external tools (nmap/httpx/nuclei) if installed")
+	isolate := fs.Bool("isolate", false, "run external tools in hardened containers")
+	runtime := fs.String("runtime", "", "container runtime for -isolate")
+	network := fs.String("network", "", "container network mode for -isolate")
 	safe := fs.Bool("safe", false, "safe mode")
 	rounds := fs.Int("rounds", 4, "maximum planning rounds")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
@@ -163,7 +172,8 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	srv := server.New(run.Config{
 		PolicyFile: *policy, Goal: *goal, Version: version,
-		SafeMode: *safe, UseTools: *useTools, MaxRounds: *rounds, InsecureTLS: *insecure,
+		SafeMode: *safe, UseTools: *useTools, Isolate: *isolate, Runtime: *runtime, Network: *network,
+		MaxRounds: *rounds, InsecureTLS: *insecure,
 	})
 	fmt.Fprintf(os.Stderr, "provenstrike console on http://%s — scan starts automatically\n", *addr)
 	return srv.ListenAndServe(ctx, *addr)
@@ -281,3 +291,52 @@ const samplePolicy = `{
   }
 }
 `
+
+func cmdProxy(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("proxy", flag.ContinueOnError)
+	policy := fs.String("policy", "", "engagement policy file (required)")
+	addr := fs.String("addr", "127.0.0.1:8080", "proxy listen address")
+	caDir := fs.String("ca-dir", "", "directory to persist the MITM CA (default: ephemeral, in-memory)")
+	ledgerFile := fs.String("ledger", "", "evidence ledger path (default: timestamped)")
+	insecure := fs.Bool("insecure", false, "do not verify upstream TLS certificates (lab targets)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *policy == "" {
+		return fmt.Errorf("-policy is required")
+	}
+	p, err := scope.Load(*policy)
+	if err != nil {
+		return err
+	}
+	var key []byte
+	if k := os.Getenv("PROVENSTRIKE_LEDGER_KEY"); k != "" {
+		key = []byte(k)
+	}
+	lf := *ledgerFile
+	if lf == "" {
+		lf = "provenstrike-proxy-" + time.Now().Format("20060102-150405") + ".ledger.jsonl"
+	}
+	led, err := ledger.Create(lf, key)
+	if err != nil {
+		return err
+	}
+	defer led.Close()
+	ca, err := proxy.LoadOrCreateCA(*caDir)
+	if err != nil {
+		return err
+	}
+	_, _ = led.Append("proxy_start", map[string]any{"engagement": p.Engagement, "addr": *addr})
+	px := proxy.New(p, led, ca, proxy.Options{
+		InsecureUpstreamTLS: *insecure,
+		OnRecord: func(method, url string, status int, id string) {
+			fmt.Fprintf(os.Stderr, "[rec] %-6s %d  %s  (%s)\n", method, status, url, id[:12])
+		},
+	})
+	fmt.Fprintf(os.Stderr, "provenstrike proxy on %s — engagement %s\n", *addr, p.Engagement.ID)
+	fmt.Fprintf(os.Stderr, "set it as your browser proxy; trust the CA from http://%s/provenstrike-ca.pem to intercept HTTPS\n", *addr)
+	fmt.Fprintf(os.Stderr, "evidence ledger: %s\n", lf)
+	err = px.ListenAndServe(ctx, *addr)
+	fmt.Fprintf(os.Stderr, "\nrecorded %d exchanges; ledger head %s\n", px.Count(), led.Head())
+	return err
+}

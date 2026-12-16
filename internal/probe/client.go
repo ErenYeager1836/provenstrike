@@ -115,10 +115,9 @@ func New(p *scope.Policy, l *ledger.Ledger, o Options) *Client {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	tr := &http.Transport{
 		Proxy:               nil, // never route around the dial-time scope check
-		DialContext:         c.dialContext(dialer),
+		DialContext:         ScopedDialer(p, c.resolver),
 		TLSClientConfig:     &tls.Config{InsecureSkipVerify: o.InsecureTLS}, //nolint:gosec // opt-in for lab targets
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     30 * time.Second,
@@ -132,40 +131,6 @@ func New(p *scope.Policy, l *ledger.Ledger, o Options) *Client {
 		},
 	}
 	return c
-}
-
-// dialContext resolves the host itself, checks every address against the
-// policy and dials the checked address, so the IP that was approved is the
-// IP that is connected to.
-func (c *Client) dialContext(d *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-		var addrs []netip.Addr
-		if ip, err := netip.ParseAddr(host); err == nil {
-			addrs = []netip.Addr{ip}
-		} else {
-			addrs, err = c.resolver(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-		}
-		var lastErr error = fmt.Errorf("%w: %s resolved to no addresses", scope.ErrOutOfScope, host)
-		for _, ip := range addrs {
-			if err := c.policy.CheckResolved(host, ip); err != nil {
-				lastErr = err
-				continue
-			}
-			conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
-			if err == nil {
-				return conn, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
-	}
 }
 
 // Stats reports what the client did.

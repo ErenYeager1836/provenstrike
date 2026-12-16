@@ -46,30 +46,64 @@ type Result struct {
 	Exit       int                 `json:"exit"`
 	Millis     int64               `json:"millis"`
 	Skipped    string              `json:"skipped,omitempty"`
+	Isolation  string              `json:"isolation,omitempty"`
 	StdoutHash string              `json:"stdout_id,omitempty"`
 	Candidates []finding.Candidate `json:"-"`
 }
 
 // Runner executes adapters under the policy, recording to the ledger.
 type Runner struct {
-	policy  *scope.Policy
-	ledger  *ledger.Ledger
-	timeout time.Duration
-	lookup  func(string) (string, error) // overridable for tests
+	policy   *scope.Policy
+	ledger   *ledger.Ledger
+	timeout  time.Duration
+	lookup   func(string) (string, error) // overridable for tests
+	isolator Isolator
 }
 
-// NewRunner builds a runner.
+// NewRunner builds a runner that runs tools directly on the host.
 func NewRunner(p *scope.Policy, l *ledger.Ledger, timeout time.Duration) *Runner {
+	return NewRunnerWithIsolator(p, l, timeout, Direct{})
+}
+
+// NewRunnerWithIsolator builds a runner with an explicit isolation mode.
+func NewRunnerWithIsolator(p *scope.Policy, l *ledger.Ledger, timeout time.Duration, iso Isolator) *Runner {
 	if timeout <= 0 {
 		timeout = 90 * time.Second
 	}
-	return &Runner{policy: p, ledger: l, timeout: timeout, lookup: exec.LookPath}
+	if iso == nil {
+		iso = Direct{}
+	}
+	return &Runner{policy: p, ledger: l, timeout: timeout, lookup: exec.LookPath, isolator: iso}
 }
 
-// Available reports which of the given adapters have their binary on PATH.
+// Isolation names the current isolation mode.
+func (r *Runner) Isolation() string { return r.isolator.Name() }
+
+// imageFor returns the container image for a tool when the isolator is a
+// Container, else "".
+func (r *Runner) imageFor(tool string) string {
+	if c, ok := r.isolator.(*Container); ok {
+		return c.ImageFor(tool)
+	}
+	return ""
+}
+
+// Available reports which of the given adapters can actually run under the
+// current isolation mode: in Direct mode the tool binary must be on PATH; in
+// Container mode the runtime must be present and the tool must have an image.
 func (r *Runner) Available(adapters []Adapter) []string {
 	var out []string
+	if !r.isolator.Available(r.lookup) {
+		return nil
+	}
+	_, container := r.isolator.(*Container)
 	for _, a := range adapters {
+		if container {
+			if r.imageFor(a.Name()) != "" {
+				out = append(out, a.Name())
+			}
+			continue
+		}
 		if _, err := r.lookup(a.Binary()); err == nil {
 			out = append(out, a.Name())
 		}
@@ -83,12 +117,14 @@ var ErrSkipped = errors.New("tool skipped")
 // Run executes one adapter against a host within origin. It never returns a
 // transport/exec error as fatal: a missing tool yields a Skipped result.
 func (r *Runner) Run(ctx context.Context, a Adapter, host, origin string) (*Result, error) {
-	res := &Result{Tool: a.Name()}
-	if _, err := r.lookup(a.Binary()); err != nil {
-		res.Skipped = a.Binary() + " not installed"
+	res := &Result{Tool: a.Name(), Isolation: r.isolator.Name()}
+	if !r.isolator.Available(r.lookup) {
+		res.Skipped = r.isolator.Name() + " unavailable"
 		_, _ = r.ledger.Append("tool_skipped", map[string]any{"tool": a.Name(), "reason": res.Skipped})
 		return res, ErrSkipped
 	}
+	// Scope first: an out-of-scope host is never handed to a tool or a
+	// container, regardless of isolation mode.
 	if err := r.policy.CheckHost(host); err != nil {
 		res.Skipped = "host out of scope"
 		_, _ = r.ledger.Append("tool_refused", map[string]any{"tool": a.Name(), "host": host, "reason": err.Error()})
@@ -99,11 +135,22 @@ func (r *Runner) Run(ctx context.Context, a Adapter, host, origin string) (*Resu
 		res.Skipped = "adapter declined target"
 		return res, ErrSkipped
 	}
-	res.Argv = append([]string{a.Binary()}, args...)
+	bin, argv, ok := r.isolator.Wrap(a.Name(), a.Binary(), r.imageFor(a.Name()), args)
+	if !ok {
+		res.Skipped = "no image for tool under " + r.isolator.Name()
+		_, _ = r.ledger.Append("tool_skipped", map[string]any{"tool": a.Name(), "reason": res.Skipped})
+		return res, ErrSkipped
+	}
+	if _, err := r.lookup(bin); err != nil {
+		res.Skipped = bin + " not installed"
+		_, _ = r.ledger.Append("tool_skipped", map[string]any{"tool": a.Name(), "reason": res.Skipped})
+		return res, ErrSkipped
+	}
+	res.Argv = append([]string{bin}, argv...)
 
 	cctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, a.Binary(), args...)
+	cmd := exec.CommandContext(cctx, bin, argv...)
 	cmd.Env = []string{"PATH=" + safePath(), "HOME=/nonexistent"}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -113,12 +160,13 @@ func (r *Runner) Run(ctx context.Context, a Adapter, host, origin string) (*Resu
 	res.Exit = cmd.ProcessState.ExitCode()
 
 	id, _ := r.ledger.Append("tool_run", map[string]any{
-		"tool":   a.Name(),
-		"argv":   res.Argv,
-		"exit":   res.Exit,
-		"millis": res.Millis,
-		"stdout": capOutput(stdout.String()),
-		"stderr": capOutput(stderr.String()),
+		"tool":      a.Name(),
+		"isolation": r.isolator.Name(),
+		"argv":      res.Argv,
+		"exit":      res.Exit,
+		"millis":    res.Millis,
+		"stdout":    capOutput(stdout.String()),
+		"stderr":    capOutput(stderr.String()),
 	})
 	res.StdoutHash = id
 	res.Candidates = a.Parse(host, origin, stdout.Bytes(), stderr.Bytes(), res.Exit)

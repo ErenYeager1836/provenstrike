@@ -30,6 +30,9 @@ type Config struct {
 	Version     string
 	SafeMode    bool
 	UseTools    bool
+	Isolate     bool   // run external tools in hardened containers
+	Runtime     string // container runtime ("docker"/"podman"/""=auto)
+	Network     string // container network mode ("bridge"/"host")
 	MaxRounds   int
 	InsecureTLS bool
 	OnEvent     func(engine.Event)
@@ -73,7 +76,11 @@ func Prepare(cfg Config) (*Run, error) {
 	var runner *tools.Runner
 	var adapters []tools.Adapter
 	if cfg.UseTools {
-		runner = tools.NewRunner(p, led, 90*time.Second)
+		var iso tools.Isolator = tools.Direct{}
+		if cfg.Isolate {
+			iso = &tools.Container{Runtime: cfg.Runtime, Network: cfg.Network}
+		}
+		runner = tools.NewRunnerWithIsolator(p, led, 90*time.Second, iso)
 		adapters = tools.Default()
 	}
 	var approver engine.Approver = engine.ApproveAll{}
