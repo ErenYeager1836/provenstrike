@@ -144,6 +144,42 @@ Each container runs with `--read-only --cap-drop ALL --security-opt
 no-new-privileges --user 10001 --pids-limit 256 --memory 512m --cpus 1` and no
 host mounts. The host is scope-checked **before** any container is started.
 
+## Use it in CI — the GitHub Action
+
+Scan a staging URL on every push and send confirmed findings to GitHub code
+scanning. Only findings provenstrike reproduces reach the Security tab.
+
+```yaml
+# .github/workflows/scan.yml
+name: provenstrike
+on: [workflow_dispatch]
+permissions:
+  contents: read
+  security-events: write   # for the SARIF upload
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ErenYeager1836/provenstrike@v0.1.0
+        with:
+          target: https://staging.example.com/
+          authorized-by: Platform Security
+          fail-on: high        # fail the job on a confirmed high/critical
+          safe: 'true'         # skip external tools in CI
+```
+
+For full control, point `policy:` at a committed engagement file instead of
+`target:`. Inputs: `target`, `policy`, `authorized-by`, `fail-on`, `safe`,
+`max-requests`, `output`, `upload-sarif`. The Action builds provenstrike from
+pinned source, so there is nothing external to trust.
+
+## Container image
+
+```bash
+docker run --rm -v "$PWD/policy.json:/work/policy.json:ro" \
+  ghcr.io/erenyeager1836/provenstrike:latest scan -policy /work/policy.json
+```
+
 ## Manual testing as evidence — the recording proxy
 
 ```bash
