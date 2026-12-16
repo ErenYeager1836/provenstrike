@@ -77,7 +77,10 @@ func (Rule) Next(_ context.Context, s State) ([]Action, error) {
 	}
 	// Detectors on each target: parameter-hungry detectors only where there are
 	// params; passive/active-origin detectors everywhere.
-	paramDetectors := map[string]bool{"reflected-xss": true, "sqli-error": true, "open-redirect": true}
+	paramDetectors := map[string]bool{
+		"reflected-xss": true, "sqli-error": true, "open-redirect": true,
+		"path-traversal": true, "ssti": true, "crlf-injection": true,
+	}
 	for _, t := range s.Targets {
 		for _, d := range s.Detectors {
 			if paramDetectors[d] && !withParams[t] {

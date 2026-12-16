@@ -123,6 +123,9 @@ entries that prove it.
 |---|---|---|
 | Reflected XSS | high | fresh-marker unencoded reflection + benign control |
 | Error-based SQL injection | critical | break (quote) raises DB error, balanced control does not |
+| Server-side template injection | critical | server evaluates `{{a*b}}` to the product; literal expression does not |
+| Path traversal / LFI | high | traversal payload returns `/etc/passwd`; benign filename does not |
+| CRLF / response header injection | medium | injected header appears via CR/LF; same value without CR/LF does not |
 | Open redirect | medium | `Location` replay to a random host + relative-path control |
 | CORS misconfiguration | high/medium | random origin reflected into ACAO |
 | Exposed files (`.env`, `.git`, …) | crit/high | content match + non-existent-sibling control |

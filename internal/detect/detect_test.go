@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,6 +20,8 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/scope"
 	"github.com/ErenYeager1836/provenstrike/internal/verify"
 )
+
+var tmplRe = regexp.MustCompile(`\{\{(\d+)\*(\d+)\}\}`)
 
 // vulnFixture is an in-process server mirroring the real-world vulnerabilities.
 func vulnFixture() *httptest.Server {
@@ -56,6 +60,40 @@ func vulnFixture() *httptest.Server {
 	})
 	mux.HandleFunc("/.env", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "SECRET=abc=123")
+	})
+	mux.HandleFunc("/file", func(w http.ResponseWriter, r *http.Request) {
+		// Naive LFI: reflects the file's "contents" for a traversal path.
+		name := r.URL.Query().Get("name")
+		if strings.Contains(name, "etc/passwd") {
+			fmt.Fprint(w, "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin")
+			return
+		}
+		fmt.Fprintf(w, "contents of %s", name)
+	})
+	mux.HandleFunc("/tmpl", func(w http.ResponseWriter, r *http.Request) {
+		// Naive SSTI: evaluates {{a*b}} arithmetic.
+		name := r.URL.Query().Get("name")
+		if m := tmplRe.FindStringSubmatch(name); m != nil {
+			a, _ := strconv.Atoi(m[1])
+			b, _ := strconv.Atoi(m[2])
+			name = tmplRe.ReplaceAllString(name, strconv.Itoa(a*b))
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, "<html>Hello %s</html>", name)
+	})
+	mux.HandleFunc("/hdr", func(w http.ResponseWriter, r *http.Request) {
+		// Naive CRLF: reflects a param into a response header unsanitised, the
+		// way a vulnerable framework splits on CR/LF.
+		ref := r.URL.Query().Get("ref")
+		// Only segments AFTER a real CR/LF become headers (a value with a colon
+		// but no CRLF is just data) — the realistic response-splitting behaviour.
+		parts := strings.Split(ref, "\r\n")
+		for _, line := range parts[1:] {
+			if i := strings.Index(line, ":"); i > 0 {
+				w.Header().Set(strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:]))
+			}
+		}
+		fmt.Fprint(w, "ok")
 	})
 	return httptest.NewServer(mux)
 }
@@ -189,6 +227,58 @@ func TestCleanServerNoFindings(t *testing.T) {
 	c := fixtureClient(t, clean)
 	for _, d := range []detect.Detector{detect.ReflectedXSS{}, detect.ErrorSQLi{}, detect.OpenRedirect{}, detect.CORS{}} {
 		cands, _ := d.Run(context.Background(), c, detect.Target{URL: clean.URL + "/", Params: map[string]string{"q": "1", "id": "1", "url": "1"}})
+		got := confirm(t, c, cands)
+		for typ := range got {
+			t.Errorf("detector %s produced a finding on a clean server: %s", d.Key(), typ)
+		}
+	}
+}
+
+func TestPathTraversalConfirmed(t *testing.T) {
+	srv := vulnFixture()
+	defer srv.Close()
+	c := fixtureClient(t, srv)
+	cands, _ := detect.PathTraversal{}.Run(context.Background(), c, detect.Target{URL: srv.URL + "/file", Params: map[string]string{"name": "a"}})
+	got := confirm(t, c, cands)
+	if f, ok := got["path-traversal"]; !ok || f.Confidence != finding.Confirmed {
+		t.Fatalf("path traversal not confirmed: %+v", got)
+	}
+}
+
+func TestSSTIConfirmed(t *testing.T) {
+	srv := vulnFixture()
+	defer srv.Close()
+	c := fixtureClient(t, srv)
+	cands, _ := detect.SSTI{}.Run(context.Background(), c, detect.Target{URL: srv.URL + "/tmpl", Params: map[string]string{"name": "x"}})
+	got := confirm(t, c, cands)
+	if f, ok := got["ssti"]; !ok || f.Confidence != finding.Confirmed {
+		t.Fatalf("SSTI not confirmed: %+v", got)
+	}
+}
+
+func TestCRLFConfirmed(t *testing.T) {
+	srv := vulnFixture()
+	defer srv.Close()
+	c := fixtureClient(t, srv)
+	cands, _ := detect.CRLFInjection{}.Run(context.Background(), c, detect.Target{URL: srv.URL + "/hdr", Params: map[string]string{"ref": "x"}})
+	got := confirm(t, c, cands)
+	if f, ok := got["crlf-injection"]; !ok || f.Confidence != finding.Confirmed {
+		t.Fatalf("CRLF injection not confirmed: %+v", got)
+	}
+}
+
+func TestInjectionDetectorsCleanServer(t *testing.T) {
+	clean := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		// Echo input HTML-encoded; never evaluate, never read files, never split headers.
+		v := r.URL.Query().Get("name")
+		v = strings.ReplaceAll(v, "<", "&lt;")
+		fmt.Fprintf(w, "<html>%s</html>", v)
+	}))
+	defer clean.Close()
+	c := fixtureClient(t, clean)
+	for _, d := range []detect.Detector{detect.PathTraversal{}, detect.SSTI{}, detect.CRLFInjection{}} {
+		cands, _ := d.Run(context.Background(), c, detect.Target{URL: clean.URL + "/", Params: map[string]string{"name": "1", "ref": "1"}})
 		got := confirm(t, c, cands)
 		for typ := range got {
 			t.Errorf("detector %s produced a finding on a clean server: %s", d.Key(), typ)

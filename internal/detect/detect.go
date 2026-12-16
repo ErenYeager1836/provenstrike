@@ -78,6 +78,9 @@ func Default() *Registry {
 		OpenRedirect{},
 		ReflectedXSS{},
 		ErrorSQLi{},
+		PathTraversal{},
+		SSTI{},
+		CRLFInjection{},
 		ExposedFiles{},
 		DirectoryListing{},
 	)
