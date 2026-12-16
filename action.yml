@@ -77,7 +77,12 @@ runs:
         if [ -z "$TARGET" ]; then
           echo "::error::provide either 'policy' or 'target'"; exit 1
         fi
-        host="$(printf '%s' "$TARGET" | sed -E 's#^[a-zA-Z]+://##; s#[:/].*$##')"
+        authority="${TARGET#*://}"; authority="${authority%%/*}"
+        host="${authority%%:*}"
+        port="${authority##*:}"
+        if [ "$port" = "$authority" ]; then
+          case "$TARGET" in https://*) port=443;; *) port=80;; esac
+        fi
         gen="${{ runner.temp }}/provenstrike-policy.json"
         cat > "$gen" <<JSON
         {
@@ -89,7 +94,7 @@ runs:
           },
           "targets": ["${TARGET}"],
           "allow_hosts": ["${host}"],
-          "allow_ports": [80, 443],
+          "allow_ports": [80, 443, ${port}],
           "rate_per_second": 10,
           "max_requests": ${MAX_REQUESTS},
           "max_duration": "10m",
