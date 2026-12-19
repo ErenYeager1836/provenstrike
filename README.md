@@ -123,6 +123,7 @@ entries that prove it.
 |---|---|---|
 | Reflected XSS | high | fresh-marker unencoded reflection + benign control |
 | Error-based SQL injection | critical | break (quote) raises DB error, balanced control does not |
+| Server-side request forgery | high | target calls our out-of-band collaborator with a fresh marker; a benign value does not |
 | Server-side template injection | critical | server evaluates `{{a*b}}` to the product; literal expression does not |
 | Path traversal / LFI | high | traversal payload returns `/etc/passwd`; benign filename does not |
 | CRLF / response header injection | medium | injected header appears via CR/LF; same value without CR/LF does not |
@@ -132,6 +133,17 @@ entries that prove it.
 | Security headers (CSP, HSTS, framing, nosniff) | low/info | single-response observation |
 | Insecure cookie flags | low | `Set-Cookie` attribute analysis |
 | Directory listing | low | index signature |
+
+### Out-of-band confirmation (SSRF)
+
+Server-side request forgery can't be proven from the response the scanner
+receives — the forged request leaves the target on a different channel. So
+provenstrike runs a loopback **collaborator sink** for the duration of a scan,
+injects a URL that points at it carrying a fresh marker, and confirms the
+finding only when the target actually calls the sink with that marker (a benign,
+non-URL control value must not). If the target can't route back to the scanner
+host, SSRF simply goes unconfirmed — it is never falsely confirmed. Disable the
+collaborator with `-no-oob`.
 
 External tool adapters (optional, `-tools`): **nmap** (service scan), **httpx**
 (fingerprint), **nuclei** (templates, medium+). A tool that isn't installed is

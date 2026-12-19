@@ -43,10 +43,34 @@ func Marker() string {
 // whether it reached Confirmed. A candidate with no recipe is returned as Firm
 // (reported, but flagged as not independently reproduced).
 func (v *Verifier) Confirm(ctx context.Context, c finding.Candidate) (finding.Finding, bool, error) {
-	if c.Verify == nil || c.Verify.Inject == nil || c.Verify.Trigger == nil {
+	if c.Verify == nil || c.Verify.Inject == nil || (c.Verify.Trigger == nil && c.Verify.Observe == nil) {
 		return c.Finalize(finding.Firm, nil), false, nil
 	}
 	r := c.Verify
+
+	// fired reports whether the marker's effect was observed: on the HTTP
+	// response (Trigger) or out of band (Observe). For an out-of-band signal we
+	// poll briefly, because the target's forged request may land a moment after
+	// its response to us; when poll is false we check once (used for the control,
+	// which must stay quiet).
+	fired := func(marker string, ex *probe.Exchange, poll bool) bool {
+		if r.Trigger != nil && r.Trigger(marker, ex.Response.Status, ex.Response.Header, ex.Response.Body) {
+			return true
+		}
+		if r.Observe == nil {
+			return false
+		}
+		if !poll {
+			return r.Observe(marker)
+		}
+		for i := 0; i < 30; i++ {
+			if r.Observe(marker) {
+				return true
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return false
+	}
 
 	// 1. Negative control first: if a benign request already triggers, the
 	//    signal is noise and the candidate is dropped entirely.
@@ -57,7 +81,7 @@ func (v *Verifier) Confirm(ctx context.Context, c finding.Candidate) (finding.Fi
 		if err != nil {
 			return finding.Finding{}, false, fmt.Errorf("verify control: %w", err)
 		}
-		if r.Trigger(marker, ex.Response.Status, ex.Response.Header, ex.Response.Body) {
+		if fired(marker, ex, false) {
 			// Control triggered → the target reflects/accepts anything. Drop.
 			return finding.Finding{}, false, nil
 		}
@@ -72,7 +96,7 @@ func (v *Verifier) Confirm(ctx context.Context, c finding.Candidate) (finding.Fi
 		if err != nil {
 			return finding.Finding{}, false, fmt.Errorf("verify replay: %w", err)
 		}
-		if !r.Trigger(marker, ex.Response.Status, ex.Response.Header, ex.Response.Body) {
+		if !fired(marker, ex, true) {
 			// Did not reproduce → not confirmed. Keep as firm with what we have.
 			return c.Finalize(finding.Firm, nil), false, nil
 		}

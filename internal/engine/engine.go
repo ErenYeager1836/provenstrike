@@ -15,6 +15,7 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
 	"github.com/ErenYeager1836/provenstrike/internal/graph"
 	"github.com/ErenYeager1836/provenstrike/internal/ledger"
+	"github.com/ErenYeager1836/provenstrike/internal/oob"
 	"github.com/ErenYeager1836/provenstrike/internal/plan"
 	"github.com/ErenYeager1836/provenstrike/internal/probe"
 	"github.com/ErenYeager1836/provenstrike/internal/scope"
@@ -69,6 +70,7 @@ type Engine struct {
 	planner   plan.Planner
 	approver  Approver
 	maxRounds int
+	oob       *oob.Sink
 
 	mu       sync.Mutex
 	findings *finding.Set
@@ -85,12 +87,19 @@ type Options struct {
 	Approver  Approver
 	MaxRounds int
 	OnEvent   func(Event)
+	// OOB, when non-nil, is an out-of-band collaborator sink. The engine starts
+	// it for the run and registers the SSRF detector that uses it.
+	OOB *oob.Sink
 }
 
 // New builds an engine.
 func New(p *scope.Policy, c *probe.Client, l *ledger.Ledger, g *graph.Graph, o Options) *Engine {
 	if o.Detectors == nil {
 		o.Detectors = detect.Default()
+	}
+	if o.OOB != nil {
+		// Register the SSRF detector that calls back to the collaborator sink.
+		o.Detectors = detect.NewRegistry(append(o.Detectors.All(), detect.SSRF{Sink: o.OOB})...)
 	}
 	if o.Planner == nil {
 		o.Planner = plan.Rule{}
@@ -105,7 +114,7 @@ func New(p *scope.Policy, c *probe.Client, l *ledger.Ledger, g *graph.Graph, o O
 		policy: p, client: c, ledger: l, graph: g,
 		detectors: o.Detectors, adapters: o.Adapters, runner: o.Runner,
 		planner: o.Planner, approver: o.Approver, maxRounds: o.MaxRounds,
-		findings: finding.NewSet(), emit: o.OnEvent,
+		findings: finding.NewSet(), emit: o.OnEvent, oob: o.OOB,
 	}
 	return e
 }
@@ -143,6 +152,16 @@ func (e *Engine) Run(ctx context.Context, goal string) error {
 	})
 	e.graph.AddStep(graph.Step{Phase: graph.PhasePlan, Title: "run started", Detail: goal})
 	e.event("phase", "Scan started", goal)
+
+	// Bring up the out-of-band collaborator so the SSRF detector can confirm
+	// callbacks. If it cannot bind, SSRF simply goes unconfirmed.
+	if e.oob != nil {
+		if err := e.oob.Start(ctx); err != nil {
+			e.event("note", "Out-of-band collaborator unavailable", err.Error())
+		} else {
+			e.event("note", "Out-of-band collaborator listening", e.oob.BaseURL())
+		}
+	}
 
 	// Discover.
 	cr := crawl.New(e.client, e.graph, e.policy.MaxRequests/2)

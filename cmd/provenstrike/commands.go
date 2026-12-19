@@ -33,6 +33,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	safe := fs.Bool("safe", false, "safe mode: skip external tools and higher-impact active checks")
 	rounds := fs.Int("rounds", 4, "maximum planning rounds")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
+	noOOB := fs.Bool("no-oob", false, "disable the out-of-band collaborator used to confirm SSRF")
 	failOn := fs.String("fail-on", "", "exit non-zero if a confirmed finding reaches this severity (low|medium|high|critical)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -56,7 +57,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	r, err := run.Prepare(run.Config{
 		PolicyFile: *policy, Goal: *goal, LedgerFile: *ledgerFile, Version: version,
 		SafeMode: *safe, UseTools: *useTools, Isolate: *isolate, Runtime: *runtime, Network: *network,
-		MaxRounds: *rounds, InsecureTLS: *insecure, OnEvent: onEvent,
+		MaxRounds: *rounds, InsecureTLS: *insecure, NoOOB: *noOOB, OnEvent: onEvent,
 	})
 	if err != nil {
 		return err

@@ -180,6 +180,13 @@ type Recipe struct {
 	// Control, when non-nil, builds a benign request that must NOT trigger. If
 	// it does, the signal is environmental noise and the candidate is dropped.
 	Control func(marker string) (method, url string, headers map[string]string, body string)
+	// Observe, when non-nil, reports an out-of-band signal tied to the marker
+	// (for example: the target made a request to our collaborator sink). The
+	// verifier consults it after sending the inject request, so a vulnerability
+	// whose proof arrives off the HTTP response channel — SSRF above all — can
+	// still be confirmed. When Observe is set, Trigger may be nil: the marker
+	// fires if Trigger fires OR Observe reports the interaction.
+	Observe func(marker string) bool
 }
 
 // Key is a stable identity for deduplication: same type + location + param is

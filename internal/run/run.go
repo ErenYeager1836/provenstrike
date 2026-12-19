@@ -15,6 +15,7 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/graph"
 	"github.com/ErenYeager1836/provenstrike/internal/ledger"
 	"github.com/ErenYeager1836/provenstrike/internal/llm"
+	"github.com/ErenYeager1836/provenstrike/internal/oob"
 	"github.com/ErenYeager1836/provenstrike/internal/plan"
 	"github.com/ErenYeager1836/provenstrike/internal/probe"
 	"github.com/ErenYeager1836/provenstrike/internal/report"
@@ -35,6 +36,7 @@ type Config struct {
 	Network     string // container network mode ("bridge"/"host")
 	MaxRounds   int
 	InsecureTLS bool
+	NoOOB       bool // disable the out-of-band collaborator (SSRF confirmation)
 	OnEvent     func(engine.Event)
 }
 
@@ -87,6 +89,10 @@ func Prepare(cfg Config) (*Run, error) {
 	if cfg.SafeMode {
 		approver = engine.ApproveSafe{}
 	}
+	var sink *oob.Sink
+	if !cfg.NoOOB {
+		sink = oob.New()
+	}
 	eng := engine.New(p, client, led, g, engine.Options{
 		Detectors: detect.Default(),
 		Adapters:  adapters,
@@ -94,6 +100,7 @@ func Prepare(cfg Config) (*Run, error) {
 		Planner:   planner,
 		Approver:  approver,
 		MaxRounds: cfg.MaxRounds,
+		OOB:       sink,
 		OnEvent:   cfg.OnEvent,
 	})
 	return &Run{Policy: p, Engine: eng, Graph: g, Ledger: led, client: client, cfg: cfg}, nil
