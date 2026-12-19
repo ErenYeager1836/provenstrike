@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ErenYeager1836/provenstrike/internal/authsession"
 	"github.com/ErenYeager1836/provenstrike/internal/crawl"
 	"github.com/ErenYeager1836/provenstrike/internal/detect"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
@@ -222,8 +223,30 @@ func (e *Engine) Run(ctx context.Context, goal string) error {
 		discovered = e.refreshTargets(byURL)
 	}
 
+	e.runSessionChecks(ctx)
+
 	e.finish(goal)
 	return nil
+}
+
+// runSessionChecks runs the stateful auth/session checks when the policy carries
+// an auth block, and records any confirmed findings.
+func (e *Engine) runSessionChecks(ctx context.Context) {
+	if e.policy.Auth == nil {
+		return
+	}
+	e.event("phase", "Testing session handling", "login, fixation and logout invalidation")
+	fs, err := authsession.Check(ctx, e.client, e.policy.Auth)
+	if err != nil {
+		e.event("note", "Session checks stopped", err.Error())
+		return
+	}
+	for _, f := range fs {
+		e.findings.Add(f)
+		e.graph.AddStep(graph.Step{Phase: graph.PhaseFinding, Title: f.Title, Detail: f.Severity.String(), AssetID: "endpoint:" + f.Location, Evidence: f.Evidence, Outcome: "confirmed"})
+		_, _ = e.ledger.Append("finding", f)
+		e.event("finding", f.Title, fmt.Sprintf("%s (%s) @ %s", f.Severity, f.Confidence, f.Location))
+	}
 }
 
 func (e *Engine) execute(ctx context.Context, a plan.Action, byURL map[string]detect.Target) {

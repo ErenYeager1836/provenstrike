@@ -28,6 +28,21 @@ type Engagement struct {
 	Expires      string `json:"expires"` // YYYY-MM-DD, inclusive
 }
 
+// Auth optionally describes how to log in, so the session detectors can test
+// session fixation and logout invalidation. All of its URLs are still subject
+// to scope at request time. It is opt-in: without it, those checks do not run.
+type Auth struct {
+	LoginURL      string            `json:"login_url"`                // where credentials are submitted
+	Method        string            `json:"method,omitempty"`         // default POST
+	Fields        map[string]string `json:"fields"`                   // form fields, including credentials
+	ContentType   string            `json:"content_type,omitempty"`   // default application/x-www-form-urlencoded
+	AuthedURL     string            `json:"authed_url"`               // a URL whose body proves the auth state
+	AuthedSig     string            `json:"authed_sig"`               // substring present only when authenticated
+	SessionCookie string            `json:"session_cookie,omitempty"` // session cookie name (auto-detected if empty)
+	LoginPageURL  string            `json:"login_page_url,omitempty"` // GET first to seed a pre-auth session (fixation)
+	LogoutURL     string            `json:"logout_url,omitempty"`     // enables the logout-invalidation check
+}
+
 // Policy is the on-disk scope file.
 type Policy struct {
 	Engagement      Engagement        `json:"engagement"`
@@ -44,6 +59,7 @@ type Policy struct {
 	MaxDuration     string            `json:"max_duration"`
 	MaxDepth        int               `json:"max_depth"`
 	Headers         map[string]string `json:"headers"`
+	Auth            *Auth             `json:"auth,omitempty"`
 
 	allowNets []netip.Prefix
 	denyNets  []netip.Prefix
@@ -154,6 +170,27 @@ func (p *Policy) compile(now time.Time) error {
 		}
 		if err := p.CheckURL(u); err != nil {
 			problems = append(problems, fmt.Sprintf("target %q is outside its own scope: %v", t, err))
+		}
+	}
+	if a := p.Auth; a != nil {
+		if strings.TrimSpace(a.LoginURL) == "" {
+			problems = append(problems, "auth.login_url is required when auth is set")
+		}
+		if len(a.Fields) == 0 {
+			problems = append(problems, "auth.fields is required when auth is set (the credentials to submit)")
+		}
+		if strings.TrimSpace(a.AuthedURL) == "" || strings.TrimSpace(a.AuthedSig) == "" {
+			problems = append(problems, "auth.authed_url and auth.authed_sig are required: they prove whether a session is authenticated")
+		}
+		for label, raw := range map[string]string{"auth.login_url": a.LoginURL, "auth.authed_url": a.AuthedURL, "auth.login_page_url": a.LoginPageURL, "auth.logout_url": a.LogoutURL} {
+			if raw == "" {
+				continue
+			}
+			if u, err := url.Parse(raw); err != nil || u.Host == "" {
+				problems = append(problems, fmt.Sprintf("%s must be an absolute http(s) URL", label))
+			} else if err := p.CheckURL(u); err != nil {
+				problems = append(problems, fmt.Sprintf("%s is outside scope: %v", label, err))
+			}
 		}
 	}
 	if len(problems) > 0 {

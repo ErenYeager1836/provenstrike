@@ -285,3 +285,31 @@ func TestInjectionDetectorsCleanServer(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionInURLFlagged(t *testing.T) {
+	// Passive detector: no server interaction needed.
+	cands, err := detect.SessionInURL{}.Run(context.Background(), nil,
+		detect.Target{URL: "http://app.test/dash?sid=a1b2c3d4e5f6g7h8", Params: map[string]string{"sid": "a1b2c3d4e5f6g7h8"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cands) != 1 || cands[0].Type != "session-in-url" || cands[0].CWE != "CWE-598" {
+		t.Fatalf("expected one session-in-url (CWE-598) candidate, got %+v", cands)
+	}
+}
+
+func TestSessionInURLIgnoresBenign(t *testing.T) {
+	// A non-session param, and a session-named param with a short benign word.
+	for _, tc := range []detect.Target{
+		{URL: "http://app.test/p?page=2", Params: map[string]string{"page": "2"}},
+		{URL: "http://app.test/p?session=new", Params: map[string]string{"session": "new"}},
+	} {
+		cands, err := detect.SessionInURL{}.Run(context.Background(), nil, tc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cands) != 0 {
+			t.Errorf("%s should not be flagged, got %+v", tc.URL, cands)
+		}
+	}
+}

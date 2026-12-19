@@ -80,7 +80,7 @@ func (Rule) Next(_ context.Context, s State) ([]Action, error) {
 	paramDetectors := map[string]bool{
 		"reflected-xss": true, "sqli-error": true, "open-redirect": true,
 		"path-traversal": true, "ssti": true, "crlf-injection": true,
-		"ssrf": true,
+		"ssrf": true, "session-in-url": true,
 	}
 	for _, t := range s.Targets {
 		for _, d := range s.Detectors {

@@ -116,3 +116,36 @@ func TestUnknownFieldRejected(t *testing.T) {
 		t.Error("unknown field accepted; typos in a policy should be caught")
 	}
 }
+
+func TestAuthBlockValidation(t *testing.T) {
+	base := `{
+      "engagement":{"id":"E1","authorized_by":"me","statement":"ok","expires":"2999-01-01"},
+      "targets":["https://app.example.com/"],
+      "allow_hosts":["app.example.com"],"allow_ports":[443],%s}`
+
+	// Valid auth block parses and is retained.
+	good := `"auth":{"login_url":"https://app.example.com/login","fields":{"u":"x"},"authed_url":"https://app.example.com/me","authed_sig":"hi"}`
+	p, err := Parse([]byte(strings_Replace(base, good)))
+	if err != nil {
+		t.Fatalf("valid auth rejected: %v", err)
+	}
+	if p.Auth == nil || p.Auth.LoginURL == "" {
+		t.Fatal("auth block not retained")
+	}
+
+	// Missing required fields is rejected.
+	bad := `"auth":{"login_url":"https://app.example.com/login"}`
+	if _, err := Parse([]byte(strings_Replace(base, bad))); err == nil {
+		t.Fatal("auth missing fields/authed_url should be rejected")
+	}
+
+	// An out-of-scope auth URL is rejected.
+	oos := `"auth":{"login_url":"https://evil.example.org/login","fields":{"u":"x"},"authed_url":"https://app.example.com/me","authed_sig":"hi"}`
+	if _, err := Parse([]byte(strings_Replace(base, oos))); err == nil {
+		t.Fatal("out-of-scope auth.login_url should be rejected")
+	}
+}
+
+func strings_Replace(base, auth string) string {
+	return strings.Replace(base, "%s", auth, 1)
+}

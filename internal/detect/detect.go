@@ -81,6 +81,7 @@ func Default() *Registry {
 		PathTraversal{},
 		SSTI{},
 		CRLFInjection{},
+		SessionInURL{},
 		ExposedFiles{},
 		DirectoryListing{},
 	)

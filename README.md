@@ -127,6 +127,9 @@ entries that prove it.
 | Server-side template injection | critical | server evaluates `{{a*b}}` to the product; literal expression does not |
 | Path traversal / LFI | high | traversal payload returns `/etc/passwd`; benign filename does not |
 | CRLF / response header injection | medium | injected header appears via CR/LF; same value without CR/LF does not |
+| Session fixation | high | pre-auth session id stays valid and becomes authenticated after login, twice; a random id does not |
+| Logout invalidation | medium | pre-logout cookie still authenticates after logout, twice; an unauthenticated request does not |
+| Session id in URL | medium | session identifier observed in the query string (CWE-598) |
 | Open redirect | medium | `Location` replay to a random host + relative-path control |
 | CORS misconfiguration | high/medium | random origin reflected into ACAO |
 | Exposed files (`.env`, `.git`, …) | crit/high | content match + non-existent-sibling control |
@@ -144,6 +147,31 @@ finding only when the target actually calls the sink with that marker (a benign,
 non-URL control value must not). If the target can't route back to the scanner
 host, SSRF simply goes unconfirmed — it is never falsely confirmed. Disable the
 collaborator with `-no-oob`.
+
+### Authenticated session testing (opt-in)
+
+Session fixation and logout invalidation are stateful: they need a login. Add an
+optional `auth` block to the policy and provenstrike will log in through the
+scoped client, then test the session lifecycle. A finding is confirmed only when
+the flaw reproduces **and** a control holds — a random session id must not look
+authenticated, and an unauthenticated request must not satisfy the auth signal —
+so a session is never mistaken for a page banner.
+
+```json
+"auth": {
+  "login_url": "https://app.example.com/login",
+  "login_page_url": "https://app.example.com/login",
+  "fields": { "username": "tester", "password": "..." },
+  "authed_url": "https://app.example.com/account",
+  "authed_sig": "Sign out",
+  "session_cookie": "sid",
+  "logout_url": "https://app.example.com/logout"
+}
+```
+
+`authed_sig` is any string the protected page shows only when logged in. All
+`auth` URLs must be in scope. Omit the block (the default) to skip these checks.
+See [examples/policy.auth.example.json](examples/policy.auth.example.json).
 
 External tool adapters (optional, `-tools`): **nmap** (service scan), **httpx**
 (fingerprint), **nuclei** (templates, medium+). A tool that isn't installed is

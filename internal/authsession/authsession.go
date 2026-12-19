@@ -1,0 +1,341 @@
+// Package authsession runs the stateful session checks that the per-endpoint
+// detectors cannot: session fixation (the session id is not rotated when
+// privilege rises at login) and insufficient logout invalidation (a session
+// stays valid server-side after logout). They are stateful and multi-step, so
+// they do their own reproduction and controls here rather than through the
+// generic replay recipe — but they keep the same rule: a finding is Confirmed
+// only when the vulnerable condition reproduces AND a sound control holds (an
+// unauthenticated session must not satisfy the auth signal, so we never mistake
+// an always-present banner for a live session).
+//
+// It runs only when the policy carries an auth block, and every request still
+// goes through the scoped client.
+package authsession
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ErenYeager1836/provenstrike/internal/finding"
+	"github.com/ErenYeager1836/provenstrike/internal/probe"
+	"github.com/ErenYeager1836/provenstrike/internal/scope"
+)
+
+// Check runs the configured session checks and returns confirmed findings.
+// A nil auth block yields nothing.
+func Check(ctx context.Context, c *probe.Client, a *scope.Auth) ([]finding.Finding, error) {
+	if a == nil {
+		return nil, nil
+	}
+	var out []finding.Finding
+
+	f, err := checkFixation(ctx, c, a)
+	if err != nil {
+		return out, err
+	}
+	if f != nil {
+		out = append(out, *f)
+	}
+	if a.LogoutURL != "" {
+		f, err := checkInvalidation(ctx, c, a)
+		if err != nil {
+			return out, err
+		}
+		if f != nil {
+			out = append(out, *f)
+		}
+	}
+	return out, nil
+}
+
+// --- session fixation ---
+
+func checkFixation(ctx context.Context, c *probe.Client, a *scope.Auth) (*finding.Finding, error) {
+	// Discover the session cookie name from a seed request.
+	name, _, _, err := seedSession(ctx, c, a)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" {
+		name = cookieName(a)
+	}
+
+	// Soundness control: a random, never-issued session id must NOT look
+	// authenticated. If it does, the auth signal is always present and the whole
+	// check is unsound — bail rather than report noise.
+	ctrl, _, err := authedEx(ctx, c, a, nv(name, randID()))
+	if err != nil {
+		return nil, err
+	}
+	if ctrl {
+		return nil, nil
+	}
+
+	var evidence []string
+	fixated := func() (bool, error) {
+		_, pre, ex1, err := seedSession(ctx, c, a)
+		if err != nil {
+			return false, err
+		}
+		if ex1 != "" {
+			evidence = append(evidence, ex1)
+		}
+		if pre == "" {
+			return false, nil // no pre-auth session to fixate
+		}
+		exLogin, err := login(ctx, c, a, nv(name, pre))
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exLogin.ID)
+		_, post := sessionNV(a, exLogin)
+		if post != "" && post != pre {
+			return false, nil // rotated at login — good
+		}
+		// Not rotated: is the ORIGINAL pre-auth id now authenticated?
+		ok, exChk, err := authedEx(ctx, c, a, nv(name, pre))
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exChk)
+		return ok, nil
+	}
+
+	first, err := fixated()
+	if err != nil || !first {
+		return nil, err
+	}
+	second, err := fixated() // reproduce with a fresh pre-auth session
+	if err != nil || !second {
+		return nil, err
+	}
+
+	cand := finding.Candidate{
+		Type: "session-fixation", Title: "Session fixation: session id is not rotated at login",
+		Severity: finding.High, CWE: "CWE-384", OWASP: "A07:2021",
+		Asset: hostOf(a.LoginURL), Location: a.LoginURL,
+		Summary:     "A session identifier issued before authentication stays valid and becomes authenticated after login, without being rotated. An attacker who plants a known session id in a victim's browser can ride the victim's authenticated session.",
+		Remediation: "Issue a fresh session identifier on every privilege change, especially at login, and invalidate the pre-authentication session.",
+		References:  []string{"https://owasp.org/www-community/attacks/Session_fixation"},
+		Evidence:    dedup(evidence),
+	}
+	ver := &finding.Verification{
+		Method: "stateful-session-replay",
+		Note:   "pre-authentication session id stayed valid and became authenticated after login, twice; a random session id did not authenticate",
+		At:     time.Now().UTC().Format(time.RFC3339),
+	}
+	f := cand.Finalize(finding.Confirmed, ver)
+	return &f, nil
+}
+
+// --- logout invalidation ---
+
+func checkInvalidation(ctx context.Context, c *probe.Client, a *scope.Auth) (*finding.Finding, error) {
+	// Soundness control: an unauthenticated request must not satisfy the signal.
+	noCookie, _, err := authedEx(ctx, c, a, "")
+	if err != nil {
+		return nil, err
+	}
+	if noCookie {
+		return nil, nil
+	}
+
+	var evidence []string
+	survives := func() (bool, error) {
+		exLogin, err := login(ctx, c, a, "")
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exLogin.ID)
+		name, sess := sessionNV(a, exLogin)
+		if name == "" {
+			name = cookieName(a)
+		}
+		if sess == "" {
+			return false, nil
+		}
+		ok, exA, err := authedEx(ctx, c, a, nv(name, sess))
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exA)
+		if !ok {
+			return false, nil // login didn't actually authenticate; inconclusive
+		}
+		exOut, err := c.Do(ctx, probe.Request{Method: "POST", URL: a.LogoutURL, Headers: hdr(nv(name, sess), "")}, "authsession:logout")
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exOut.ID)
+		// Reuse the OLD cookie: still authenticated ⇒ not invalidated server-side.
+		still, exR, err := authedEx(ctx, c, a, nv(name, sess))
+		if err != nil {
+			return false, err
+		}
+		evidence = append(evidence, exR)
+		return still, nil
+	}
+
+	first, err := survives()
+	if err != nil || !first {
+		return nil, err
+	}
+	second, err := survives()
+	if err != nil || !second {
+		return nil, err
+	}
+
+	cand := finding.Candidate{
+		Type: "session-invalidation", Title: "Session not invalidated on logout",
+		Severity: finding.Medium, CWE: "CWE-613", OWASP: "A07:2021",
+		Asset: hostOf(a.LogoutURL), Location: a.LogoutURL,
+		Summary:     "After calling logout, the previous session cookie still authenticates to a protected resource. Logout clears the client cookie but the session is not destroyed server-side, so a stolen or logged session token keeps working.",
+		Remediation: "Destroy the server-side session on logout (and on password/email change), not only the client cookie; rotate the identifier and reject the old one.",
+		References:  []string{"https://cwe.mitre.org/data/definitions/613.html"},
+		Evidence:    dedup(evidence),
+	}
+	ver := &finding.Verification{
+		Method: "stateful-session-replay",
+		Note:   "the pre-logout session cookie still authenticated after logout, twice; an unauthenticated request did not",
+		At:     time.Now().UTC().Format(time.RFC3339),
+	}
+	f := cand.Finalize(finding.Confirmed, ver)
+	return &f, nil
+}
+
+// --- primitives ---
+
+// seedSession GETs the login page (or login URL) with no cookie and returns the
+// session cookie name and value it hands out (if any) plus the exchange id.
+func seedSession(ctx context.Context, c *probe.Client, a *scope.Auth) (string, string, string, error) {
+	seed := a.LoginPageURL
+	if seed == "" {
+		seed = a.LoginURL
+	}
+	ex, err := c.Do(ctx, probe.Request{Method: "GET", URL: seed}, "authsession:seed")
+	if err != nil {
+		return "", "", "", err
+	}
+	name, val := sessionNV(a, ex)
+	return name, val, ex.ID, nil
+}
+
+func login(ctx context.Context, c *probe.Client, a *scope.Auth, ck string) (*probe.Exchange, error) {
+	method := a.Method
+	if method == "" {
+		method = "POST"
+	}
+	ct := a.ContentType
+	if ct == "" {
+		ct = "application/x-www-form-urlencoded"
+	}
+	form := url.Values{}
+	for k, v := range a.Fields {
+		form.Set(k, v)
+	}
+	return c.Do(ctx, probe.Request{
+		Method: method, URL: a.LoginURL, Headers: hdr(ck, ct), Body: form.Encode(),
+	}, "authsession:login")
+}
+
+func authedEx(ctx context.Context, c *probe.Client, a *scope.Auth, ck string) (bool, string, error) {
+	ex, err := c.Do(ctx, probe.Request{Method: "GET", URL: a.AuthedURL, Headers: hdr(ck, "")}, "authsession:check")
+	if err != nil {
+		return false, "", err
+	}
+	return strings.Contains(ex.Response.Body, a.AuthedSig), ex.ID, nil
+}
+
+// sessionNV extracts the session cookie (name, value) from a response's
+// Set-Cookie headers, using the configured name or a session-like heuristic.
+func sessionNV(a *scope.Auth, ex *probe.Exchange) (string, string) {
+	resp := &http.Response{Header: http.Header(ex.Response.Headers)}
+	cookies := resp.Cookies()
+	if a.SessionCookie != "" {
+		for _, ck := range cookies {
+			if ck.Name == a.SessionCookie {
+				return ck.Name, ck.Value
+			}
+		}
+		return "", ""
+	}
+	for _, ck := range cookies {
+		if looksSession(ck.Name) {
+			return ck.Name, ck.Value
+		}
+	}
+	if len(cookies) > 0 {
+		return cookies[0].Name, cookies[0].Value
+	}
+	return "", ""
+}
+
+func looksSession(name string) bool {
+	n := strings.ToLower(name)
+	for _, k := range []string{"sess", "sid", "phpsessid", "jsessionid", "asp.net_sessionid", "connect.sid", "auth", "token"} {
+		if strings.Contains(n, k) {
+			return true
+		}
+	}
+	return false
+}
+
+func cookieName(a *scope.Auth) string {
+	if a.SessionCookie != "" {
+		return a.SessionCookie
+	}
+	return "session"
+}
+
+func nv(name, value string) string {
+	if value == "" || name == "" {
+		return ""
+	}
+	return name + "=" + value
+}
+
+func hdr(ck, contentType string) map[string]string {
+	h := map[string]string{}
+	if ck != "" {
+		h["Cookie"] = ck
+	}
+	if contentType != "" {
+		h["Content-Type"] = contentType
+	}
+	if len(h) == 0 {
+		return nil
+	}
+	return h
+}
+
+func randID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return "ps" + hex.EncodeToString(b[:])
+}
+
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return u.Hostname()
+}
+
+func dedup(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}

@@ -1,0 +1,25 @@
+{
+  "engagement": {
+    "id": "ENG-2026-001",
+    "authorized_by": "security@example.com",
+    "statement": "Authorised web assessment of app.example.com staging per SOW-2026-001.",
+    "expires": "2026-12-31"
+  },
+  "targets": ["https://app.example.com/"],
+  "allow_hosts": ["app.example.com"],
+  "allow_ports": [443],
+  "safe_methods_only": false,
+  "rate_per_second": 5,
+  "max_requests": 1500,
+  "max_depth": 3,
+  "auth": {
+    "login_url": "https://app.example.com/login",
+    "login_page_url": "https://app.example.com/login",
+    "method": "POST",
+    "fields": { "username": "tester", "password": "replace-me" },
+    "authed_url": "https://app.example.com/account",
+    "authed_sig": "Sign out",
+    "session_cookie": "sid",
+    "logout_url": "https://app.example.com/logout"
+  }
+}
