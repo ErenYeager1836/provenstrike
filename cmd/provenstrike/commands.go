@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/run"
 	"github.com/ErenYeager1836/provenstrike/internal/scope"
 	"github.com/ErenYeager1836/provenstrike/internal/server"
+	"github.com/ErenYeager1836/provenstrike/internal/store"
 )
 
 func cmdScan(ctx context.Context, args []string) error {
@@ -34,6 +36,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	rounds := fs.Int("rounds", 4, "maximum planning rounds")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
 	noOOB := fs.Bool("no-oob", false, "disable the out-of-band collaborator used to confirm SSRF")
+	storeDir := fs.String("store", ".provenstrike/history", "directory for run history (for diffing); empty to disable")
 	failOn := fs.String("fail-on", "", "exit non-zero if a confirmed finding reaches this severity (low|medium|high|critical)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -103,6 +106,12 @@ func cmdScan(ctx context.Context, args []string) error {
 		fmt.Fprintf(os.Stderr, "report written to %s\n", *out)
 	}
 	fmt.Fprintf(os.Stderr, "evidence ledger: %s (head %s)\n", r.LedgerFile(), rep.LedgerHead)
+
+	if *storeDir != "" {
+		if err := persistAndDiff(*storeDir, rep); err != nil {
+			fmt.Fprintf(os.Stderr, "run history: %v\n", err)
+		}
+	}
 
 	if *failOn != "" {
 		threshold, ok := finding.ParseSeverity(*failOn)
@@ -340,4 +349,129 @@ func cmdProxy(ctx context.Context, args []string) error {
 	err = px.ListenAndServe(ctx, *addr)
 	fmt.Fprintf(os.Stderr, "\nrecorded %d exchanges; ledger head %s\n", px.Count(), led.Head())
 	return err
+}
+
+// persistAndDiff saves the run to history and prints what changed since the
+// previous scan of the same scope.
+func persistAndDiff(dir string, rep report.Report) error {
+	st, err := store.Open(dir)
+	if err != nil {
+		return err
+	}
+	rec := store.FromReport(rep)
+	prev, err := st.Previous(rec.ScopeKey, rec.RunID)
+	if err != nil {
+		return err
+	}
+	if err := st.Save(rec); err != nil {
+		return err
+	}
+	d := store.Compare(prev, &rec)
+	fmt.Fprintf(os.Stderr, "run %s saved to %s — %s\n", rec.RunID, dir, d.Summary())
+	printDiffLists(os.Stderr, d)
+	return nil
+}
+
+func printDiffLists(w io.Writer, d store.Diff) {
+	for _, f := range d.New {
+		fmt.Fprintf(w, "  + NEW    %-20s %s %s\n", f.Type, f.Severity, f.Location)
+	}
+	for _, f := range d.Fixed {
+		fmt.Fprintf(w, "  - FIXED  %-20s %s %s\n", f.Type, f.Severity, f.Location)
+	}
+}
+
+func cmdHistory(args []string) error {
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	dir := fs.String("store", ".provenstrike/history", "run history directory")
+	scope := fs.String("scope", "", "limit to a scope key (see the run listing)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	st, err := store.Open(*dir)
+	if err != nil {
+		return err
+	}
+	runs, err := st.Runs(*scope)
+	if err != nil {
+		return err
+	}
+	if len(runs) == 0 {
+		fmt.Println("no runs recorded in", *dir)
+		return nil
+	}
+	fmt.Printf("%-34s %-14s %-16s %-8s %s\n", "RUN", "SCOPE", "ENGAGEMENT", "FINDINGS", "TARGETS")
+	for _, r := range runs {
+		fmt.Printf("%-34s %-14s %-16s %-8d %s\n", r.RunID, r.ScopeKey, trunc(r.Engagement, 16), len(r.Findings), strings.Join(r.Targets, ","))
+	}
+	return nil
+}
+
+func cmdDiff(args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	dir := fs.String("store", ".provenstrike/history", "run history directory")
+	scope := fs.String("scope", "", "scope key to diff (default: the most recent scope)")
+	from := fs.String("from", "", "baseline run id (default: the second most recent)")
+	to := fs.String("to", "", "comparison run id (default: the most recent)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	st, err := store.Open(*dir)
+	if err != nil {
+		return err
+	}
+
+	var toRec, fromRec *store.RunRecord
+	if *to != "" {
+		if toRec, err = st.Get(*to); err != nil {
+			return err
+		}
+		*scope = toRec.ScopeKey
+	}
+	runs, err := st.Runs(*scope)
+	if err != nil {
+		return err
+	}
+	if len(runs) == 0 {
+		return fmt.Errorf("no runs to diff in %s", *dir)
+	}
+	if toRec == nil {
+		toRec = &runs[0]
+		*scope = toRec.ScopeKey
+		runs, _ = st.Runs(*scope)
+	}
+	if *from != "" {
+		if fromRec, err = st.Get(*from); err != nil {
+			return err
+		}
+	} else {
+		for i := range runs {
+			if runs[i].RunID != toRec.RunID {
+				fromRec = &runs[i]
+				break
+			}
+		}
+	}
+
+	d := store.Compare(fromRec, toRec)
+	fmt.Printf("scope %s — %s\n", toRec.ScopeKey, strings.Join(toRec.Targets, ","))
+	if fromRec == nil {
+		fmt.Printf("baseline: (none)      current: %s\n", toRec.RunID)
+	} else {
+		fmt.Printf("baseline: %s   current: %s\n", fromRec.RunID, toRec.RunID)
+	}
+	fmt.Printf("%s\n\n", d.Summary())
+	if len(d.New) == 0 && len(d.Fixed) == 0 {
+		fmt.Println("no change in findings.")
+	} else {
+		printDiffLists(os.Stdout, d)
+	}
+	return nil
+}
+
+func trunc(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
 }

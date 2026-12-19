@@ -11,3 +11,6 @@ coverage.txt
 ci.ledger.jsonl
 ci-report.json
 /provenstrike
+
+# Local run history store (scan diffing)
+.provenstrike/

@@ -264,6 +264,26 @@ PROVENSTRIKE_LEDGER_KEY=... provenstrike verify -ledger run.ledger.jsonl
 
 If the reported head matches, not a single captured byte was altered.
 
+## Run history and diffing
+
+Every scan is saved to a local history (`.provenstrike/history` by default), so
+you can track a target over time and see exactly what changed — which is what
+turns a scanner into a regression gate. Findings are matched across runs by a
+stable identity (detector + location + parameter), so the diff is new vs fixed
+vs still-open, not a noisy text compare.
+
+```bash
+provenstrike scan -policy policy.json          # prints "since last scan: N new, M fixed"
+provenstrike history                            # list past runs for every scope
+provenstrike diff                               # new / fixed since the previous run
+provenstrike diff -from <run-id> -to <run-id>   # compare any two runs
+```
+
+Runs are compared only within the same scope (engagement id + target set), and
+the store is plain JSON files — no database. **This keeps provenstrike's
+zero-dependency, no-`go.sum` property:** persistence adds no external library.
+Disable it with `-store ""`.
+
 ## Configuration
 
 The engagement **policy** (`provenstrike init`) is the only source of scope:

@@ -4,6 +4,8 @@
 //	provenstrike init    scaffold an engagement policy
 //	provenstrike scan    run a headless scan from a policy
 //	provenstrike serve   run a scan with a live web console
+//	provenstrike history list past runs recorded in the local store
+//	provenstrike diff    show what changed between two runs (new / fixed)
 //	provenstrike verify  check an evidence ledger's hash chain
 //	provenstrike report  render a report from a finished run's artifacts
 //
@@ -37,6 +39,10 @@ func main() {
 		err = cmdServe(ctx, os.Args[2:])
 	case "proxy":
 		err = cmdProxy(ctx, os.Args[2:])
+	case "history":
+		err = cmdHistory(os.Args[2:])
+	case "diff":
+		err = cmdDiff(os.Args[2:])
 	case "verify":
 		err = cmdVerify(os.Args[2:])
 	case "report":
@@ -67,6 +73,8 @@ Usage:
   provenstrike init    [-o policy.json]
   provenstrike scan    -policy policy.json [-goal ...] [-format text|json|md|sarif|html]
                        [-out file] [-ledger file] [-tools] [-safe] [-rounds N] [-fail-on sev]
+  provenstrike history [-store .provenstrike/history]
+  provenstrike diff    [-store .provenstrike/history] [-from id] [-to id]
   provenstrike serve   -policy policy.json [-addr 127.0.0.1:8787] [-tools] [-safe]
   provenstrike proxy   -policy policy.json [-addr 127.0.0.1:8080] [-ca-dir dir] [-ledger file]
   provenstrike verify  -ledger file.ledger.jsonl
