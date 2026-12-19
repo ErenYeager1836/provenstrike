@@ -36,7 +36,9 @@ type Config struct {
 	Network     string // container network mode ("bridge"/"host")
 	MaxRounds   int
 	InsecureTLS bool
-	NoOOB       bool // disable the out-of-band collaborator (SSRF confirmation)
+	NoOOB       bool   // disable the out-of-band collaborator (SSRF confirmation)
+	Headless    bool   // discover endpoints via a real headless browser (CDP)
+	ChromePath  string // override the Chrome/Chromium binary for headless discovery
 	OnEvent     func(engine.Event)
 }
 
@@ -94,14 +96,16 @@ func Prepare(cfg Config) (*Run, error) {
 		sink = oob.New()
 	}
 	eng := engine.New(p, client, led, g, engine.Options{
-		Detectors: detect.Default(),
-		Adapters:  adapters,
-		Runner:    runner,
-		Planner:   planner,
-		Approver:  approver,
-		MaxRounds: cfg.MaxRounds,
-		OOB:       sink,
-		OnEvent:   cfg.OnEvent,
+		Detectors:  detect.Default(),
+		Adapters:   adapters,
+		Runner:     runner,
+		Planner:    planner,
+		Approver:   approver,
+		MaxRounds:  cfg.MaxRounds,
+		OOB:        sink,
+		Headless:   cfg.Headless,
+		ChromePath: cfg.ChromePath,
+		OnEvent:    cfg.OnEvent,
 	})
 	return &Run{Policy: p, Engine: eng, Graph: g, Ledger: led, client: client, cfg: cfg}, nil
 }

@@ -36,6 +36,8 @@ func cmdScan(ctx context.Context, args []string) error {
 	rounds := fs.Int("rounds", 4, "maximum planning rounds")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (lab targets)")
 	noOOB := fs.Bool("no-oob", false, "disable the out-of-band collaborator used to confirm SSRF")
+	headless := fs.Bool("headless", false, "discover JS-rendered endpoints with a real headless browser (Chrome/Chromium over CDP); skipped if none is installed")
+	chromePath := fs.String("chrome", "", "path to the Chrome/Chromium binary for -headless (default: search PATH)")
 	storeDir := fs.String("store", ".provenstrike/history", "directory for run history (for diffing); empty to disable")
 	failOn := fs.String("fail-on", "", "exit non-zero if a confirmed finding reaches this severity (low|medium|high|critical)")
 	if err := fs.Parse(args); err != nil {
@@ -60,7 +62,8 @@ func cmdScan(ctx context.Context, args []string) error {
 	r, err := run.Prepare(run.Config{
 		PolicyFile: *policy, Goal: *goal, LedgerFile: *ledgerFile, Version: version,
 		SafeMode: *safe, UseTools: *useTools, Isolate: *isolate, Runtime: *runtime, Network: *network,
-		MaxRounds: *rounds, InsecureTLS: *insecure, NoOOB: *noOOB, OnEvent: onEvent,
+		MaxRounds: *rounds, InsecureTLS: *insecure, NoOOB: *noOOB,
+		Headless: *headless, ChromePath: *chromePath, OnEvent: onEvent,
 	})
 	if err != nil {
 		return err

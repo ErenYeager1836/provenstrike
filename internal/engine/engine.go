@@ -15,6 +15,7 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/detect"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
 	"github.com/ErenYeager1836/provenstrike/internal/graph"
+	"github.com/ErenYeager1836/provenstrike/internal/headless"
 	"github.com/ErenYeager1836/provenstrike/internal/ledger"
 	"github.com/ErenYeager1836/provenstrike/internal/oob"
 	"github.com/ErenYeager1836/provenstrike/internal/plan"
@@ -73,6 +74,9 @@ type Engine struct {
 	maxRounds int
 	oob       *oob.Sink
 
+	headless   bool
+	chromePath string
+
 	mu       sync.Mutex
 	findings *finding.Set
 	events   []Event
@@ -91,6 +95,12 @@ type Options struct {
 	// OOB, when non-nil, is an out-of-band collaborator sink. The engine starts
 	// it for the run and registers the SSRF detector that uses it.
 	OOB *oob.Sink
+	// Headless enables optional endpoint discovery through a real headless
+	// browser (Chrome/Chromium over CDP), for JavaScript-rendered pages. It is
+	// skipped silently when no browser is installed. ChromePath overrides the
+	// browser binary that is searched for on PATH.
+	Headless   bool
+	ChromePath string
 }
 
 // New builds an engine.
@@ -116,6 +126,7 @@ func New(p *scope.Policy, c *probe.Client, l *ledger.Ledger, g *graph.Graph, o O
 		detectors: o.Detectors, adapters: o.Adapters, runner: o.Runner,
 		planner: o.Planner, approver: o.Approver, maxRounds: o.MaxRounds,
 		findings: finding.NewSet(), emit: o.OnEvent, oob: o.OOB,
+		headless: o.Headless, chromePath: o.ChromePath,
 	}
 	return e
 }
@@ -173,6 +184,39 @@ func (e *Engine) Run(ctx context.Context, goal string) error {
 		byURL[t.URL] = t
 	}
 	e.event("note", fmt.Sprintf("Discovered %d endpoints", len(discovered)), "")
+
+	// Optional: drive a real headless browser to surface endpoints that only
+	// appear after a page's JavaScript runs. Discovery is additive and never
+	// fatal; the endpoints it finds are re-crawled through the scoped client, so
+	// scope and evidence recording are enforced exactly as for the static crawl.
+	if e.headless {
+		if bin, ok := headless.Find(e.chromePath); ok {
+			e.event("phase", "Headless browser discovery", bin)
+			hosts := e.scopeHosts()
+			extra, err := headless.Discover(ctx, bin, e.policy.Targets, hosts, 0)
+			if err != nil {
+				e.event("note", "Headless discovery incomplete", err.Error())
+			}
+			if len(extra) > 0 {
+				added := 0
+				for _, t := range cr.Crawl(ctx, extra, 1) {
+					if _, seen := byURL[t.URL]; !seen {
+						byURL[t.URL] = t
+						added++
+					}
+				}
+				if added > 0 {
+					discovered = discovered[:0]
+					for _, t := range byURL {
+						discovered = append(discovered, t)
+					}
+				}
+				e.event("note", fmt.Sprintf("Headless browser added %d endpoint(s)", added), "")
+			}
+		} else {
+			e.event("note", "Headless requested but no browser found", "install chromium or pass -chrome")
+		}
+	}
 
 	done := map[string]bool{}
 	var doneList []string
@@ -369,6 +413,26 @@ func (e *Engine) availableToolNames() []string {
 		return nil
 	}
 	return e.runner.Available(e.adapters)
+}
+
+// scopeHosts lists the hostnames the headless browser may reach: the policy's
+// allowed hosts plus the hosts of the targets themselves.
+func (e *Engine) scopeHosts() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(h string) {
+		if h != "" && !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
+	for _, h := range e.policy.AllowHosts {
+		add(h)
+	}
+	for _, t := range e.policy.Targets {
+		add(hostOf(t))
+	}
+	return out
 }
 
 func (e *Engine) originForHost(host string) string {

@@ -12,13 +12,15 @@ Nothing is reported that provenstrike could not reproduce on demand.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ErenYeager1836/provenstrike)](go.mod)
 
+[Architecture deep-dive](ARCHITECTURE.md) · [How it works](#how-it-works) · [Detectors](#detectors)
+
 ![provenstrike demo](docs/demo.gif)
 
 </div>
 
 ---
 
-Autonomous pentest tools have an trust problem: an LLM decides something is a
+Autonomous pentest tools have a trust problem: an LLM decides something is a
 vulnerability, writes it up convincingly, and a human has to go re-check every
 claim. provenstrike is built the other way round. **The language model never
 decides a finding is real.** It only chooses what to probe next, from a fixed
@@ -114,6 +116,8 @@ flowchart TB
    every fetch through the scoped client. The crawler is **SPA-aware**: it reads
    inline scripts and same-origin JS bundles and extracts the URLs and paths a
    single-page app's backend API is reached through, without executing any code.
+   For pages that only reveal their endpoints *after* their JavaScript runs, an
+   optional headless-browser pass (`-headless`, see below) renders the DOM.
 2. **Plan**: the planner is handed the current state and a *fixed menu* of legal,
    scope-checked actions. An LLM re-ranks and prunes that menu; it can never add
    to it. Without an LLM, a deterministic policy orders it.
@@ -131,6 +135,29 @@ technologies). The **exploration graph** records *what was tried, what it
 produced, and why*. They are linked by anchors, so every finding traces back
 through the step that produced it to the asset it is bound to and the ledger
 entries that prove it.
+
+### Optional: headless-browser discovery
+
+The default crawler reads JavaScript statically, which misses endpoints a page
+only builds at runtime (a path assembled from fragments, a route injected into
+the DOM after render). Pass `-headless` to add a discovery pass driven by a real
+headless Chrome/Chromium over the **Chrome DevTools Protocol**:
+
+```sh
+provenstrike scan -policy engagement.json -headless          # auto-detect the browser
+provenstrike scan -policy engagement.json -headless -chrome /usr/bin/chromium
+```
+
+It is strictly **additive and optional** — skipped silently when no browser is
+installed, so the default build keeps its guarantee. The endpoints it finds are
+re-crawled through the scoped client, so scope and evidence recording apply to
+them exactly as to the static crawl, and the browser's own network is locked to
+the engagement's hosts (`--host-resolver-rules`) so it cannot wander off-scope.
+
+To honour the zero-dependency rule, the DevTools transport — a WebSocket — is
+implemented from scratch on top of the standard library in
+[`internal/headless`](internal/headless); there is no browser-automation
+dependency. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 
 ## Detectors
 
