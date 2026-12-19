@@ -18,9 +18,10 @@ import (
 
 // Crawler performs a breadth-first, scope-bound crawl.
 type Crawler struct {
-	client   *probe.Client
-	graph    *graph.Graph
-	maxPages int
+	client     *probe.Client
+	graph      *graph.Graph
+	maxPages   int
+	maxScripts int
 }
 
 // New builds a crawler. maxPages caps how many pages are fetched (independent
@@ -29,7 +30,7 @@ func New(c *probe.Client, g *graph.Graph, maxPages int) *Crawler {
 	if maxPages <= 0 {
 		maxPages = 50
 	}
-	return &Crawler{client: c, graph: g, maxPages: maxPages}
+	return &Crawler{client: c, graph: g, maxPages: maxPages, maxScripts: 16}
 }
 
 var (
@@ -39,6 +40,13 @@ var (
 	methodRe = regexp.MustCompile(`(?i)method\s*=\s*["']([^"']*)["']`)
 	nameRe   = regexp.MustCompile(`(?i)(?:name|id)\s*=\s*["']([^"']+)["']`)
 	inputRe  = regexp.MustCompile(`(?is)<(?:input|textarea|select)\b[^>]*>`)
+
+	// JavaScript endpoint discovery: <script> blocks, their src attribute, and
+	// quoted URL / root-relative path literals inside JS (fetch/XHR targets,
+	// route tables, API bases) that a single-page app never puts in HTML links.
+	scriptBlockRe = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+	srcAttrRe     = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']([^"']+)["']`)
+	jsEndpointRe  = regexp.MustCompile("[\"'`]((?:https?:)?//[^\"'`\\s]+|/[A-Za-z0-9_][^\"'`\\s<>]*)[\"'`]")
 )
 
 // Crawl starts from seeds and returns the discovered targets. depth bounds how
@@ -65,6 +73,7 @@ func (cr *Crawler) Crawl(ctx context.Context, seeds []string, depth int) []detec
 		scopeHost = hostOf(seeds[0])
 	}
 	pages := 0
+	scripts := 0
 	for len(queue) > 0 && pages < cr.maxPages {
 		cur := queue[0]
 		queue = queue[1:]
@@ -98,7 +107,9 @@ func (cr *Crawler) Crawl(ctx context.Context, seeds []string, depth int) []detec
 		if cur.depth >= depth {
 			continue
 		}
-		for _, link := range extractLinks(cur.url, body) {
+		links := extractLinks(cur.url, body)
+		links = append(links, cr.jsEndpoints(ctx, cur.url, body, scopeHost, &scripts)...)
+		for _, link := range links {
 			if hostOf(link) != scopeHost {
 				continue
 			}
@@ -193,6 +204,83 @@ func extractLinks(base, body string) []string {
 		}
 	}
 	return out
+}
+
+// jsEndpoints discovers endpoints that live only in JavaScript: it scans the
+// page's inline scripts and fetches its same-origin external bundles (up to a
+// cap, through the scoped client), then extracts in-scope URL/path literals.
+// This reaches the hidden API of a single-page app without executing it, so no
+// headless browser — and no external dependency — is needed.
+func (cr *Crawler) jsEndpoints(ctx context.Context, pageURL, body, scopeHost string, scripts *int) []string {
+	bu, err := url.Parse(pageURL)
+	if err != nil {
+		return nil
+	}
+	var code []string
+	for _, m := range scriptBlockRe.FindAllStringSubmatch(body, -1) {
+		attrs, inner := m[1], m[2]
+		if sm := srcAttrRe.FindStringSubmatch(attrs); sm != nil {
+			ref, err := url.Parse(strings.TrimSpace(sm[1]))
+			if err != nil {
+				continue
+			}
+			src := bu.ResolveReference(ref)
+			if (src.Scheme != "http" && src.Scheme != "https") || src.Hostname() != scopeHost {
+				continue
+			}
+			if *scripts >= cr.maxScripts {
+				continue
+			}
+			*scripts++
+			ex, err := cr.client.Do(ctx, probe.Request{Method: "GET", URL: src.String()}, "crawl:js")
+			if err != nil {
+				continue
+			}
+			cr.recordEndpoint(src.String(), ex)
+			code = append(code, ex.Response.Body)
+		} else if s := strings.TrimSpace(inner); s != "" {
+			code = append(code, s)
+		}
+	}
+
+	seen := map[string]bool{}
+	var out []string
+	for _, js := range code {
+		for _, m := range jsEndpointRe.FindAllStringSubmatch(js, -1) {
+			ref, err := url.Parse(m[1])
+			if err != nil {
+				continue
+			}
+			abs := bu.ResolveReference(ref)
+			if abs.Scheme != "http" && abs.Scheme != "https" {
+				continue
+			}
+			if abs.Hostname() != scopeHost || isAssetPath(abs.Path) {
+				continue
+			}
+			s := abs.String()
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, s)
+			if len(out) >= 60 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// isAssetPath reports whether a path is a static asset not worth probing.
+func isAssetPath(p string) bool {
+	p = strings.ToLower(p)
+	for _, ext := range []string{".js", ".mjs", ".css", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".eot", ".mp4", ".webm", ".pdf"} {
+		if strings.HasSuffix(p, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractForms(base, body string) []detect.Form {

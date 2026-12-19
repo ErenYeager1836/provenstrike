@@ -85,22 +85,35 @@ cd provenstrike && go build ./cmd/provenstrike
 
 ## How it works
 
-```
-                    ┌─────────── evidence ledger (hash-chained) ───────────┐
-                    │  every request · response · decision · finding       │
-                    └──────────────────────▲───────────────────────────────┘
-                                           │ append
-   ┌─────────┐   ┌──────────┐   ┌──────────┴─────────┐   ┌──────────────┐
-   │  crawl  │──▶│  planner │──▶│  scoped probe +     │──▶│   replay     │
-   │ (scope) │   │ LLM│rule │   │  detectors / tools  │   │   verifier   │
-   └─────────┘   └────▲─────┘   └──────────┬──────────┘   └──────┬───────┘
-        │             │  re-rank menu      │ candidates          │ confirm / drop
-        ▼             │                    ▼                     ▼
-   asset graph ◀──────┴──── exploration graph ◀──────────── findings (set)
+```mermaid
+flowchart TB
+    subgraph SCOPE["scope policy — enforced at the socket, at dial time"]
+      direction TB
+      C["Crawl<br/>endpoints, params, forms<br/>plus JavaScript / SPA endpoint discovery"]
+      P["Planner<br/>LLM re-ranks a fixed menu of<br/>scope-checked actions, never invents any"]
+      PR["Scoped probe<br/>detectors + external tools<br/>emit candidates"]
+      V{"Replay verifier<br/>fresh marker triggers?<br/>benign control stays quiet?"}
+      F["Confirmed finding"]
+      D["Dropped, never reported"]
+      OOB["OOB collaborator<br/>SSRF callback"]
+      C --> P --> PR --> V
+      V -- "reproduced, control clean" --> F
+      V -- "no repro / control fired" --> D
+      OOB -. out-of-band .-> V
+      F -. feeds next round .-> P
+    end
+    PR --> L[("Evidence ledger<br/>append-only, SHA-256 hash-chained")]
+    V --> L
+    F --> L
+    F --> AG["Asset graph<br/>what exists"]
+    V --> EG["Exploration graph<br/>what was tried, and why"]
+    F --> ST[("Run store<br/>history + diffing")]
 ```
 
 1. **Crawl** the in-scope targets, discovering endpoints, parameters and forms —
-   every fetch through the scoped client.
+   every fetch through the scoped client. The crawler is **SPA-aware**: it reads
+   inline scripts and same-origin JS bundles and extracts the URLs and paths a
+   single-page app's backend API is reached through, without executing any code.
 2. **Plan**: the planner is handed the current state and a *fixed menu* of legal,
    scope-checked actions. An LLM re-ranks and prunes that menu; it can never add
    to it. Without an LLM, a deterministic policy orders it.
