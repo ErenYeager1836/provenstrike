@@ -1,0 +1,45 @@
+name: Bug report
+description: Something behaves incorrectly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Do not include real engagement data, live
+        target hostnames, credentials, or ledger contents** — redact first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected vs. what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Ideally against a local fixture, not a real target.
+      placeholder: |
+        1. provenstrike scan -policy ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `provenstrike version` (or the git commit).
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / arch
+      placeholder: linux/amd64, darwin/arm64, ...
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Confirmation
+      options:
+        - label: This report contains no real target data or credentials.
+          required: true

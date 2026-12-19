@@ -66,6 +66,24 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 > written authorisation statement and an expiry date, and it cannot act outside
 > the hosts, ports and paths that policy declares. See [SECURITY.md](SECURITY.md).
 
+## How it compares
+
+|  | provenstrike | Typical autonomous / LLM scanner | Typical DAST scanner |
+|---|---|---|---|
+| **Who decides a finding is real** | A deterministic replay verifier (marker + control) | The LLM that reported it | Signature / heuristic match |
+| **False-positive control** | Negative control required before anything is reported | Prompt-dependent | Tuning / manual triage |
+| **Audit trail** | Append-only, hash-chained, HMAC-sealable; report bound to chain head | Chat log / none | Scan log |
+| **Scope enforcement** | At the URL, method **and resolved IP at dial time** (DNS-rebind safe) | Usually URL-prefix | Usually URL-prefix |
+| **LLM** | Optimiser only — re-ranks a fixed menu; runs fully without one | Core decision-maker | — |
+| **Supply chain** | **Zero third-party deps, no `go.sum`**, one static binary | Large dependency tree | Large dependency tree |
+| **Tool isolation** | External tools in ephemeral hardened containers (ARTEX-style) | Varies | N/A |
+| **Headless / SPA** | Static JS discovery + optional real-browser CDP pass | Varies | Often none |
+
+The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
+but it is never allowed to make provenstrike *wrong about what it found*.
+
+See [BENCHMARKS.md](BENCHMARKS.md) for a run against OWASP Juice Shop.
+
 ---
 
 ## Quick start
