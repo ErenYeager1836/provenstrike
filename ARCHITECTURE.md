@@ -170,14 +170,26 @@ produced it to the asset it is bound to and the ledger entries that prove it.
 ## Attack-chain correlation (`internal/correlate`)
 
 After the loop ends, the engine composes the confirmed findings into attack
-chains: ordered paths in which one weakness enables another and the pair reaches
-an impact neither carries alone (for example reflected XSS plus a session cookie
-without `HttpOnly` → session theft → account takeover).
+chains: ordered paths in which one weakness enables another until the whole
+reaches an impact no single finding carries alone.
+
+It is a small **forward-chaining inference engine over capabilities**. Each
+confirmed finding `provides` abstract capabilities (`script-execution-in-origin`,
+`cross-user-object-read`, `sql-execution`, `server-side-request-egress`, …). A
+curated set of composition rules maps sets of capabilities to a new one
+(`sql-execution` → `database-read`; `database-read` + `authenticated-application`
+→ `credential-store-compromise`). `solve` seeds the capabilities the findings
+grant and applies the rules to a fixed point; for every *terminal* capability
+reached it walks the derivation back to the confirmed findings that produced it,
+ordered entry→impact. Because it chains capabilities rather than finding-type
+pairs, it discovers multi-hop paths and composes any findings that fit — and a
+new detector joins the chains simply by declaring the capabilities it grants.
 
 The design keeps the central guarantee intact. `Correlate` is a pure,
 deterministic function of the finding set; only findings at `Confirmed`
 confidence are eligible, because a chain is only as sound as its weakest hop and
-every hop must already have survived replay-plus-control. Correlation adds
+every hop must already have survived replay-plus-control. A chain of fewer than
+two distinct findings is discarded — it would just be a finding. Inference adds
 interpretation, never a new unproven claim: the impact a chain names is a stated
 consequence of its hops, not a hop presented as proof. Each chain unions the
 ledger hashes of its hops, so it points at exactly the evidence that backs it.
@@ -185,7 +197,7 @@ ledger hashes of its hops, so it points at exactly the evidence that backs it.
 Because the pass is deterministic, the engine logs each chain to the ledger
 (`attack_chain` entries) and the exploration graph during the run, while the
 report recomputes the identical set for rendering — ledger and report always
-agree. The rule set is small on purpose: an unsound chain is worse than none.
+agree. The rule set is curated on purpose: an unsound chain is worse than none.
 
 ---
 

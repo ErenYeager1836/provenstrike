@@ -1,6 +1,7 @@
 package correlate
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
@@ -9,6 +10,10 @@ import (
 func f(typ, host, loc string, sev finding.Severity, conf finding.Confidence, title string, ev ...string) finding.Finding {
 	c := finding.Candidate{Type: typ, Title: title, Severity: sev, Asset: host, Location: loc, Evidence: ev}
 	return c.Finalize(conf, nil)
+}
+
+func conf(typ, host, loc string, sev finding.Severity, title string, ev ...string) finding.Finding {
+	return f(typ, host, loc, sev, finding.Confirmed, title, ev...)
 }
 
 func chainByRule(cs []Chain, rule string) (Chain, bool) {
@@ -22,68 +27,117 @@ func chainByRule(cs []Chain, rule string) (Chain, bool) {
 
 func TestXSSPlusScriptableCookieChainsToATO(t *testing.T) {
 	fs := []finding.Finding{
-		f("reflected-xss", "app.test", "https://app.test/search", finding.High, finding.Confirmed, "Reflected XSS via q", "e1"),
-		f("insecure-cookie", "app.test", "https://app.test/", finding.Low, finding.Confirmed, "Cookie missing HttpOnly/Secure flag", "e2"),
+		conf("reflected-xss", "app.test", "https://app.test/search", finding.High, "Reflected XSS via q", "e1"),
+		conf("insecure-cookie", "app.test", "https://app.test/", finding.Low, "Cookie missing HttpOnly/Secure flag", "e2"),
 	}
-	chains := Correlate(fs)
-	c, ok := chainByRule(chains, "xss-to-account-takeover")
+	c, ok := chainByRule(Correlate(fs), "account-takeover")
 	if !ok {
-		t.Fatalf("expected an xss-to-account-takeover chain, got %d chains", len(chains))
+		t.Fatal("expected an account-takeover chain")
 	}
 	if c.Severity != finding.Critical {
-		t.Errorf("chain severity = %s, want critical", c.Severity)
+		t.Errorf("severity = %s, want critical", c.Severity)
 	}
 	if len(c.Steps) != 2 {
 		t.Fatalf("want 2 hops, got %d", len(c.Steps))
 	}
 	if c.Steps[0].Role != RoleEntry || c.Steps[0].Type != "reflected-xss" {
-		t.Errorf("first hop = %+v, want entry reflected-xss", c.Steps[0])
+		t.Errorf("entry hop = %+v, want reflected-xss entry", c.Steps[0])
 	}
 	if len(c.Evidence) != 2 {
-		t.Errorf("evidence = %v, want the union of both hops", c.Evidence)
+		t.Errorf("evidence = %v, want both hops", c.Evidence)
 	}
 }
 
 func TestCookieWithoutHTTPOnlyMissingDoesNotChain(t *testing.T) {
-	// A cookie finding that is only missing Secure (not HttpOnly) cannot be read
-	// from script, so there is no XSS-to-ATO chain.
 	fs := []finding.Finding{
-		f("reflected-xss", "app.test", "https://app.test/search", finding.High, finding.Confirmed, "Reflected XSS via q", "e1"),
-		f("insecure-cookie", "app.test", "https://app.test/", finding.Low, finding.Confirmed, "Cookie missing Secure flag", "e2"),
+		conf("reflected-xss", "app.test", "https://app.test/search", finding.High, "Reflected XSS via q", "e1"),
+		conf("insecure-cookie", "app.test", "https://app.test/", finding.Low, "Cookie missing Secure flag", "e2"),
 	}
-	if _, ok := chainByRule(Correlate(fs), "xss-to-account-takeover"); ok {
-		t.Fatal("did not expect a chain when the cookie keeps HttpOnly")
+	if _, ok := chainByRule(Correlate(fs), "account-takeover"); ok {
+		t.Fatal("no account-takeover chain without a script-readable cookie")
 	}
 }
 
 func TestWeakSessionPlusIDOR(t *testing.T) {
 	fs := []finding.Finding{
-		f("idor-bola", "api.test", "https://api.test/doc?id=1", finding.High, finding.Confirmed, "Broken object-level authorization", "e1"),
-		f("session-fixation", "api.test", "https://api.test/login", finding.Medium, finding.Confirmed, "Session fixation", "e2"),
+		conf("idor-bola", "api.test", "https://api.test/doc?id=1", finding.High, "Broken object-level authorization", "e1"),
+		conf("session-fixation", "api.test", "https://api.test/login", finding.Medium, "Session fixation", "e2"),
 	}
-	c, ok := chainByRule(Correlate(fs), "weak-session-to-mass-idor")
+	c, ok := chainByRule(Correlate(fs), "cross-tenant-data-breach")
 	if !ok {
-		t.Fatal("expected a weak-session-to-mass-idor chain")
+		t.Fatal("expected a cross-tenant-data-breach chain")
 	}
-	if c.Steps[0].Type != "session-fixation" || c.Steps[1].Type != "idor-bola" {
-		t.Errorf("hop order = %s,%s; want session then idor", c.Steps[0].Type, c.Steps[1].Type)
+	types := map[string]bool{c.Steps[0].Type: true, c.Steps[1].Type: true}
+	if !types["idor-bola"] || !types["session-fixation"] {
+		t.Errorf("hops = %v, want idor + session", types)
 	}
 }
 
-func TestSQLiInAuthenticatedApp(t *testing.T) {
+func TestSQLiInAuthenticatedAppIsMultiLevel(t *testing.T) {
 	fs := []finding.Finding{
-		f("graphql-sqli", "api.test", "https://api.test/graphql", finding.Critical, finding.Confirmed, "SQL injection via GraphQL argument user(id)", "e1"),
-		f("session-invalidation", "api.test", "https://api.test/logout", finding.Medium, finding.Confirmed, "Session not invalidated on logout", "e2"),
+		conf("graphql-sqli", "api.test", "https://api.test/graphql", finding.Critical, "SQL injection via GraphQL argument user(id)", "e1"),
+		conf("session-invalidation", "api.test", "https://api.test/logout", finding.Medium, "Session not invalidated on logout", "e2"),
 	}
-	if _, ok := chainByRule(Correlate(fs), "sqli-to-credential-store"); !ok {
-		t.Fatal("expected a sqli-to-credential-store chain")
+	c, ok := chainByRule(Correlate(fs), "credential-store-compromise")
+	if !ok {
+		t.Fatal("expected a credential-store-compromise chain")
+	}
+	// The engine inferred through an intermediate database-read capability.
+	if !strings.Contains(c.Rationale, "read arbitrary rows") {
+		t.Errorf("rationale missing the database-read step: %q", c.Rationale)
+	}
+	if c.Steps[0].Type != "graphql-sqli" || c.Steps[0].Role != RoleEntry {
+		t.Errorf("entry = %+v, want graphql-sqli entry", c.Steps[0])
+	}
+}
+
+func TestSSRFPlusOpenRedirectReachesInternal(t *testing.T) {
+	fs := []finding.Finding{
+		conf("ssrf", "app.test", "https://app.test/fetch", finding.High, "Server-side request forgery via url", "e1"),
+		conf("open-redirect", "app.test", "https://app.test/go", finding.Medium, "Open redirect via next", "e2"),
+	}
+	c, ok := chainByRule(Correlate(fs), "internal-network-access")
+	if !ok {
+		t.Fatal("expected an internal-network-access chain (SSRF + open redirect)")
+	}
+	if c.Severity != finding.High {
+		t.Errorf("severity = %s, want high", c.Severity)
+	}
+}
+
+func TestOpenRedirectPlusAuthEnablesPhishing(t *testing.T) {
+	fs := []finding.Finding{
+		conf("open-redirect", "app.test", "https://app.test/go", finding.Medium, "Open redirect via next", "e1"),
+		conf("session-in-url", "app.test", "https://app.test/", finding.Medium, "Session identifier exposed in URL", "e2"),
+	}
+	if _, ok := chainByRule(Correlate(fs), "credential-phishing"); !ok {
+		t.Fatal("expected a credential-phishing chain")
+	}
+}
+
+func TestExposedSecretOnAuthAppLeaksCredentials(t *testing.T) {
+	fs := []finding.Finding{
+		conf("exposed-file", "app.test", "https://app.test/.env", finding.High, "Exposed .env file", "e1"),
+		conf("insecure-cookie", "app.test", "https://app.test/", finding.Low, "Cookie missing HttpOnly flag", "e2"),
+	}
+	if _, ok := chainByRule(Correlate(fs), "credential-leak"); !ok {
+		t.Fatal("expected a credential-leak chain")
+	}
+}
+
+func TestSSRFAloneIsNotAChain(t *testing.T) {
+	fs := []finding.Finding{
+		conf("ssrf", "app.test", "https://app.test/fetch", finding.High, "Server-side request forgery via url", "e1"),
+	}
+	if cs := Correlate(fs); len(cs) != 0 {
+		t.Fatalf("a lone SSRF is not a chain, got %d", len(cs))
 	}
 }
 
 func TestNoChainAcrossDifferentHosts(t *testing.T) {
 	fs := []finding.Finding{
-		f("reflected-xss", "a.test", "https://a.test/search", finding.High, finding.Confirmed, "Reflected XSS via q", "e1"),
-		f("insecure-cookie", "b.test", "https://b.test/", finding.Low, finding.Confirmed, "Cookie missing HttpOnly flag", "e2"),
+		conf("reflected-xss", "a.test", "https://a.test/search", finding.High, "Reflected XSS via q", "e1"),
+		conf("insecure-cookie", "b.test", "https://b.test/", finding.Low, "Cookie missing HttpOnly flag", "e2"),
 	}
 	if cs := Correlate(fs); len(cs) != 0 {
 		t.Fatalf("findings on different hosts must not chain, got %d", len(cs))
@@ -91,10 +145,9 @@ func TestNoChainAcrossDifferentHosts(t *testing.T) {
 }
 
 func TestUnconfirmedHopIsIneligible(t *testing.T) {
-	// The XSS is only Firm: a chain may not rest on an unproven hop.
 	fs := []finding.Finding{
 		f("reflected-xss", "app.test", "https://app.test/search", finding.High, finding.Firm, "Reflected XSS via q", "e1"),
-		f("insecure-cookie", "app.test", "https://app.test/", finding.Low, finding.Confirmed, "Cookie missing HttpOnly flag", "e2"),
+		conf("insecure-cookie", "app.test", "https://app.test/", finding.Low, "Cookie missing HttpOnly flag", "e2"),
 	}
 	if cs := Correlate(fs); len(cs) != 0 {
 		t.Fatalf("an unconfirmed hop must not form a chain, got %d", len(cs))
@@ -103,21 +156,37 @@ func TestUnconfirmedHopIsIneligible(t *testing.T) {
 
 func TestSingleFindingDoesNotChain(t *testing.T) {
 	fs := []finding.Finding{
-		f("reflected-xss", "app.test", "https://app.test/search", finding.High, finding.Confirmed, "Reflected XSS via q", "e1"),
+		conf("reflected-xss", "app.test", "https://app.test/search", finding.High, "Reflected XSS via q", "e1"),
 	}
 	if cs := Correlate(fs); len(cs) != 0 {
 		t.Fatalf("a lone finding is not a chain, got %d", len(cs))
 	}
 }
 
+func TestMultipleDistinctChainsOnOneHost(t *testing.T) {
+	// A rich host should yield several independent attack paths.
+	fs := []finding.Finding{
+		conf("reflected-xss", "app.test", "https://app.test/search", finding.High, "Reflected XSS via q", "e1"),
+		conf("insecure-cookie", "app.test", "https://app.test/", finding.Low, "Cookie missing HttpOnly flag", "e2"),
+		conf("sqli-error", "app.test", "https://app.test/item", finding.Critical, "Error-based SQL injection via id", "e3"),
+		conf("idor-bola", "app.test", "https://app.test/doc?id=1", finding.High, "Broken object-level authorization", "e4"),
+		conf("session-fixation", "app.test", "https://app.test/login", finding.Medium, "Session fixation", "e5"),
+	}
+	cs := Correlate(fs)
+	for _, want := range []string{"account-takeover", "credential-store-compromise", "cross-tenant-data-breach"} {
+		if _, ok := chainByRule(cs, want); !ok {
+			t.Errorf("expected a %s chain among %d chains", want, len(cs))
+		}
+	}
+}
+
 func TestDeterministicIDs(t *testing.T) {
 	fs := []finding.Finding{
-		f("idor-bola", "api.test", "https://api.test/doc?id=1", finding.High, finding.Confirmed, "Broken object-level authorization", "e1"),
-		f("session-in-url", "api.test", "https://api.test/", finding.Medium, finding.Confirmed, "Session identifier exposed in URL", "e2"),
+		conf("idor-bola", "api.test", "https://api.test/doc?id=1", finding.High, "Broken object-level authorization", "e1"),
+		conf("session-in-url", "api.test", "https://api.test/", finding.Medium, "Session identifier exposed in URL", "e2"),
 	}
-	a := Correlate(fs)
-	b := Correlate(fs)
-	if len(a) != 1 || len(b) != 1 || a[0].ID != b[0].ID {
+	a, b := Correlate(fs), Correlate(fs)
+	if len(a) == 0 || len(a) != len(b) || a[0].ID != b[0].ID {
 		t.Fatalf("correlation must be deterministic: %v vs %v", a, b)
 	}
 }

@@ -8,17 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Attack-chain correlation** (`internal/correlate`). After verification,
-  provenstrike composes the *confirmed* findings into ordered attack chains —
-  paths where one weakness enables the next and the pair reaches an impact
-  neither carries alone (session hijack from XSS + a script-readable cookie;
-  mass cross-user data access from a session weakness + IDOR/BOLA;
-  credential-store compromise from SQL injection in an authenticated app). Every
-  hop is an independently replayed finding; correlation adds interpretation, not
-  new evidence. The pass is deterministic, so each chain is logged to the
-  tamper-evident ledger (`attack_chain`) and the exploration graph during the
-  run and recomputed identically for the report. Chains surface in the terminal
-  summary, Markdown, HTML, JSON, and SARIF (`properties.attackChains`).
+- **Attack-chain correlation** (`internal/correlate`): a forward-chaining
+  inference engine that composes the *confirmed* findings into multi-hop attack
+  paths. Each finding grants abstract capabilities; curated, textbook
+  composition rules combine capabilities to a fixed point, and every terminal
+  impact reached (account takeover, cross-tenant data breach, credential-store
+  compromise, internal-network access via an SSRF allowlist bypass, credential
+  phishing, credential leak) is reconstructed as an ordered chain of confirmed
+  findings. Because it chains capabilities rather than finding-type pairs, it
+  finds paths of arbitrary depth (e.g. SQL injection → database read →
+  credential store → authenticate as anyone) and a new detector joins the chains
+  just by declaring what it grants. Every hop is an independently replayed
+  finding; inference adds interpretation, not new evidence, and a chain of fewer
+  than two findings is discarded. The pass is deterministic, so each chain is
+  logged to the tamper-evident ledger (`attack_chain`) and the exploration graph
+  during the run and recomputed identically for the report. Chains surface in
+  the terminal summary, Markdown, HTML, JSON, and SARIF
+  (`properties.attackChains`).
 
 ## [0.3.0] - 2026-12-26
 

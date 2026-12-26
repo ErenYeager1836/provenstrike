@@ -400,37 +400,56 @@ writes is verified by the same `provenstrike verify`.
 
 ## Attack chains
 
-A list of findings undersells the risk: the real impact is often what two of
-them do *together*. After verification, provenstrike correlates the **confirmed**
-findings into attack chains — ordered paths where one weakness enables the next
-and the pair reaches an impact neither carries alone.
+A list of findings undersells the risk: the real impact is often what several
+of them do *together*. After verification, provenstrike correlates the
+**confirmed** findings into attack chains — ordered paths where one weakness
+enables the next until the whole reaches an impact no single finding carries
+alone.
 
-The correlation never weakens the core promise. A chain is only ever built from
+It works by **forward-chaining inference over capabilities**. Each confirmed
+finding grants the attacker abstract capabilities (run script in the origin,
+read arbitrary objects, execute SQL, make the server fetch a URL, …). A small,
+curated set of textbook composition rules says which capabilities, taken
+together, yield a new and usually greater one. The engine applies those rules to
+a fixed point, and whenever it reaches a *terminal* capability that represents
+real impact — account takeover, a cross-tenant data breach, credential-store
+compromise, internal-network access — it reconstructs the chain of confirmed
+findings that got there. Because it chains capabilities rather than hard-coded
+pairs, it finds **multi-hop** paths (e.g. SQL injection → database read →
+credential store → authenticate as anyone) and composes any findings that fit,
+rather than only the combinations someone thought to enumerate.
+
+The inference never weakens the core promise. A chain is only ever built from
 findings that were already reproduced with a fresh marker and a passing negative
 control, and only those at `confirmed` confidence are eligible — a chain is only
-as sound as its weakest hop, so every hop must be proven. Correlation adds the
-interpretation ("these proven facts compose into this attack"), not new evidence;
-the impact a chain names is stated as a consequence, never a hop dressed up as
-proof. The pass is deterministic, so the chains written to the tamper-evident
-ledger during the run and the chains shown in the report are identical, and each
-chain points at the union of its hops' ledger entries.
+as sound as its weakest hop. Inference adds the interpretation ("these proven
+facts compose into this attack"), not new evidence; the impact a chain names is
+stated as a consequence, never a hop dressed up as proof. The pass is
+deterministic, so the chains written to the tamper-evident ledger during the run
+and the chains shown in the report are identical, and each chain points at the
+union of its hops' ledger entries.
 
-The built-in compositions are deliberately few and all textbook:
+Composition rules shipped today, all textbook, all host-scoped:
 
-- **Session hijack** — reflected XSS on a host whose session cookie is missing
-  `HttpOnly`: injected script reads `document.cookie` and steals the session →
-  account takeover.
-- **Mass cross-user data access** — broken object-level authorization plus a
+- **Account takeover** — reflected XSS + a session cookie without `HttpOnly`:
+  injected script reads `document.cookie`, steals the session, and acts as the victim.
+- **Cross-tenant data breach** — broken object-level authorization + a
   session-handling weakness (fixation, missing logout invalidation, or a session
-  id in the URL): the session weakness yields a foothold, the IDOR turns it into
-  bulk data exposure across accounts.
+  id in the URL): the session gives a foothold, the IDOR turns it into bulk data
+  exposure across accounts.
 - **Credential-store compromise** — SQL injection (classic or through a GraphQL
-  argument) on a host that other confirmed findings show is an authenticated,
-  multi-user application: the injection reaches the credential store behind the
-  login → authenticate as any user.
+  argument) on a host other confirmed findings show is an authenticated app: the
+  injection reaches the credential store behind the login → authenticate as anyone.
+- **Internal-network access** — SSRF + an open redirect: the redirect defeats the
+  SSRF destination allowlist, reaching internal-only services and metadata endpoints.
+- **Credential phishing** — an open redirect on a trusted authenticated domain:
+  its own URL redirects users to attacker infrastructure for credential/token theft.
+- **Credential leak** — an exposed secret (`.env`, `.git`, a path-traversal file
+  read) on an authenticated app: the disclosed secrets likely include live credentials.
 
-Chains appear in the terminal summary, the Markdown and HTML reports (as a
-numbered hop path with the realized impact), and the JSON/SARIF output.
+New detectors feed the chains automatically — a finding only has to declare which
+capabilities it grants. Chains appear in the terminal summary, the Markdown and
+HTML reports (a numbered hop path with the realized impact), and the JSON/SARIF output.
 
 ## Reports
 

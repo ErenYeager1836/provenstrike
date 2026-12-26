@@ -2,13 +2,23 @@
 // paths in which one confirmed weakness enables another, so the whole reaches
 // an impact that no single finding carries alone.
 //
+// It works by forward-chaining inference over capabilities. Each confirmed
+// finding grants the attacker one or more abstract capabilities (run script in
+// the origin, read arbitrary objects, execute SQL, make the server fetch a
+// URL, …). A small, curated set of composition rules says which capabilities,
+// taken together, yield a new — and usually greater — capability. The engine
+// applies those rules to a fixed point; whenever it reaches a terminal
+// capability that represents real impact (account takeover, a cross-tenant
+// data breach, credential-store compromise, internal-network access, …) it
+// reconstructs the chain of confirmed findings that got there.
+//
 // The design keeps provenstrike's central promise intact. A chain never
-// introduces a new, unproven claim: every hop in a chain is a finding that was
-// already reproduced with a fresh marker and a passing negative control, and
-// only findings at Confirmed confidence are eligible. Correlation adds
-// interpretation — "these proven facts compose into this attack" — not new
-// evidence. The impact a chain names is a consequence of its hops, stated in
-// the chain's narrative, never a hop presented as if it, too, had been proven.
+// introduces a new, unproven claim: every hop is a finding already reproduced
+// with a fresh marker and a passing negative control, and only findings at
+// Confirmed confidence are eligible — a chain is only as sound as its weakest
+// hop. Inference adds interpretation ("these proven facts compose into this
+// attack"), not evidence; the impact a chain names is a stated consequence of
+// its hops, never a hop presented as if it, too, had been proven.
 //
 // Correlation is a pure, deterministic function of the finding set, so the
 // chains written to the tamper-evident ledger at the end of a run and the
@@ -29,7 +39,7 @@ import (
 type Role string
 
 const (
-	RoleEntry      Role = "entry"      // gives the attacker their initial foothold
+	RoleEntry      Role = "entry"      // the attacker's initial foothold
 	RoleEscalation Role = "escalation" // extends the foothold toward the impact
 	RoleAmplifier  Role = "amplifier"  // corroborates or widens the blast radius
 )
@@ -61,8 +71,7 @@ type Chain struct {
 }
 
 // Correlate returns the attack chains that the confirmed findings support,
-// most severe first. Findings below Confirmed confidence are ignored: a chain
-// is only as sound as its weakest hop, so every hop must be proven.
+// most severe first. Findings below Confirmed confidence are ignored.
 func Correlate(all []finding.Finding) []Chain {
 	var confirmed []finding.Finding
 	for _, f := range all {
@@ -70,13 +79,11 @@ func Correlate(all []finding.Finding) []Chain {
 			confirmed = append(confirmed, f)
 		}
 	}
-	views := groupByHost(confirmed)
-
 	var chains []Chain
 	seen := map[string]bool{}
-	for _, h := range views {
-		for _, r := range rules {
-			if c, ok := r(h); ok && !seen[c.ID] {
+	for _, h := range groupByHost(confirmed) {
+		for _, c := range solve(h) {
+			if !seen[c.ID] {
 				seen[c.ID] = true
 				chains = append(chains, c)
 			}
@@ -94,34 +101,347 @@ func Correlate(all []finding.Finding) []Chain {
 	return withEvidence(chains, confirmed)
 }
 
-// hostView is the confirmed findings on one host, indexed for the rules.
-type hostView struct {
-	host   string
-	byType map[string][]finding.Finding
+// ---- capabilities ---------------------------------------------------------
+
+// capability is an abstract attacker ability. Primitives are granted directly
+// by findings; the rest are derived by composition rules.
+type capability string
+
+const (
+	capScriptInOrigin capability = "script-execution-in-origin"
+	capCookieReadable capability = "script-readable-session-cookie"
+	capFoothold       capability = "foothold-session"
+	capCrossUserRead  capability = "cross-user-object-read"
+	capSQLExec        capability = "sql-execution"
+	capSSRF           capability = "server-side-request-egress"
+	capOpenRedirect   capability = "open-redirect-primitive"
+	capFileRead       capability = "local-file-read"
+	capSecretMaterial capability = "secret-material"
+	capAuthApp        capability = "authenticated-application" // context only
+
+	// derived (intermediate)
+	capSessionTheft capability = "session-theft"
+	capDBRead       capability = "database-read"
+	capSSRFBypass   capability = "allowlist-bypassed-ssrf"
+
+	// terminal (reportable impact)
+	capAccountTakeover capability = "account-takeover"
+	capTenantBreach    capability = "cross-tenant-data-breach"
+	capCredStore       capability = "credential-store-compromise"
+	capInternalAccess  capability = "internal-network-access"
+	capPhishing        capability = "credential-phishing"
+	capCredLeak        capability = "credential-leak"
+)
+
+// contextCaps are capabilities that only corroborate (never an entry exploit):
+// a finding whose sole contribution is one of these plays the amplifier role.
+var contextCaps = map[capability]bool{capAuthApp: true}
+
+// capDesc describes, attacker-side, what a primitive capability grants. Used to
+// narrate the finding that provides it.
+var capDesc = map[capability]string{
+	capScriptInOrigin: "runs attacker-controlled script in a victim's browser within this origin",
+	capCookieReadable: "leaves the session cookie readable from script (no HttpOnly), so it can be stolen",
+	capFoothold:       "lets an attacker obtain or hold onto a valid authenticated session",
+	capCrossUserRead:  "returns other users' objects by identifier — object ownership is not enforced",
+	capSQLExec:        "runs attacker-controlled SQL against the application's database",
+	capSSRF:           "makes the server issue attacker-controlled outbound requests",
+	capOpenRedirect:   "redirects users from a trusted URL to an attacker-chosen destination",
+	capFileRead:       "reads arbitrary files from the server's filesystem",
+	capSecretMaterial: "discloses secret material (configuration, source, or dotfiles)",
+	capAuthApp:        "confirms this host runs an authenticated, multi-user session",
 }
 
-func (h hostView) first(types ...string) (finding.Finding, bool) {
-	for _, t := range types {
-		if fs := h.byType[t]; len(fs) > 0 {
-			return fs[0], true
-		}
-	}
-	return finding.Finding{}, false
-}
-
-// scriptReadableCookie returns an insecure-cookie finding whose missing flags
-// include HttpOnly — the precondition for a cookie to be readable from script.
-func (h hostView) scriptReadableCookie() (finding.Finding, bool) {
-	for _, f := range h.byType["insecure-cookie"] {
+// provides returns the capabilities a confirmed finding grants.
+func provides(f finding.Finding) []capability {
+	switch f.Type {
+	case "reflected-xss":
+		return []capability{capScriptInOrigin}
+	case "insecure-cookie":
+		caps := []capability{capAuthApp}
 		if strings.Contains(f.Title, "HttpOnly") {
-			return f, true
+			caps = append(caps, capCookieReadable)
+		}
+		return caps
+	case "session-fixation", "session-invalidation", "session-in-url":
+		return []capability{capFoothold, capAuthApp}
+	case "idor-bola":
+		return []capability{capCrossUserRead, capAuthApp}
+	case "sqli-error", "graphql-sqli":
+		return []capability{capSQLExec}
+	case "ssrf":
+		return []capability{capSSRF}
+	case "open-redirect":
+		return []capability{capOpenRedirect}
+	case "path-traversal":
+		return []capability{capFileRead}
+	case "exposed-file":
+		return []capability{capSecretMaterial}
+	}
+	return nil
+}
+
+// ---- composition rules ----------------------------------------------------
+
+type compRule struct {
+	id        string
+	inputs    []capability
+	output    capability
+	narrative string // how the inputs combine to yield the output
+}
+
+// rules are applied in order, to a fixed point. Each is a textbook composition;
+// breadth here is a trap, because an unsound chain is worse than none.
+var rules = []compRule{
+	{"xss-steals-cookie", []capability{capScriptInOrigin, capCookieReadable}, capSessionTheft,
+		"the cross-site script reads the HttpOnly-less session cookie and exfiltrates it"},
+	{"session-theft-to-ato", []capability{capSessionTheft}, capAccountTakeover,
+		"with the victim's session the attacker acts as that user"},
+	{"foothold-plus-idor", []capability{capFoothold, capCrossUserRead}, capTenantBreach,
+		"the foothold session is used to walk object identifiers and read other users' data"},
+	{"sqli-reads-db", []capability{capSQLExec}, capDBRead,
+		"the injection is used to read arbitrary rows from the database"},
+	{"db-is-credential-store", []capability{capDBRead, capAuthApp}, capCredStore,
+		"because the database backs an authenticated application, it holds the credential and session store, which the attacker reads"},
+	{"redirect-bypasses-ssrf-filter", []capability{capSSRF, capOpenRedirect}, capSSRFBypass,
+		"the open redirect is chained to defeat the SSRF destination allowlist"},
+	{"ssrf-reaches-internal", []capability{capSSRFBypass}, capInternalAccess,
+		"the filter-bypassed SSRF reaches internal-only network services"},
+	{"redirect-enables-phishing", []capability{capOpenRedirect, capAuthApp}, capPhishing,
+		"the application's own trusted domain is used to redirect its users to attacker infrastructure"},
+	{"file-read-yields-secrets", []capability{capFileRead}, capSecretMaterial,
+		"the file read retrieves configuration and secret files"},
+	{"secrets-are-credentials", []capability{capSecretMaterial, capAuthApp}, capCredLeak,
+		"the disclosed secrets belong to an authenticated application and are likely to include live credentials"},
+}
+
+// terminals are the capabilities worth reporting as an impact, with the chain's
+// title, impact statement, and severity.
+type terminal struct {
+	title    string
+	impact   string
+	severity finding.Severity
+}
+
+var terminals = map[capability]terminal{
+	capAccountTakeover: {
+		title:    "Account takeover via session hijack",
+		severity: finding.Critical,
+		impact:   "An attacker can fully impersonate a logged-in victim — account takeover — without ever knowing their password.",
+	},
+	capTenantBreach: {
+		title:    "Cross-tenant data breach",
+		severity: finding.Critical,
+		impact:   "A single foothold session becomes bulk access to other users' objects across the entire user base.",
+	},
+	capCredStore: {
+		title:    "Credential-store compromise via SQL injection",
+		severity: finding.Critical,
+		impact:   "An attacker can read the credential and session store behind the login and authenticate as any user, bypassing authentication entirely.",
+	},
+	capInternalAccess: {
+		title:    "Internal-network access via SSRF with an allowlist bypass",
+		severity: finding.High,
+		impact:   "The open redirect defeats the SSRF destination filter, so the server can be driven to reach internal-only services and cloud metadata endpoints.",
+	},
+	capPhishing: {
+		title:    "Credential phishing from a trusted open redirect",
+		severity: finding.High,
+		impact:   "The application's own domain redirects victims to attacker infrastructure, lending its credibility to credential or OAuth-token phishing against its users.",
+	},
+	capCredLeak: {
+		title:    "Credential leak from an exposed secret on an authenticated app",
+		severity: finding.High,
+		impact:   "Secrets disclosed from this authenticated application are likely to include database or session credentials, enabling direct compromise.",
+	},
+}
+
+// ---- solver ---------------------------------------------------------------
+
+// deriv records how a capability was obtained: as a leaf (a finding) or by a
+// rule over input capabilities.
+type deriv struct {
+	rule      string
+	findingID string
+	inputs    []capability
+}
+
+// solve runs the inference for one host and returns its chains.
+func solve(h hostView) []Chain {
+	have := map[capability]deriv{}
+	byID := map[string]finding.Finding{}
+
+	// Seed leaves in a deterministic order.
+	for _, f := range h.findings {
+		byID[f.ID] = f
+		for _, c := range provides(f) {
+			if _, ok := have[c]; !ok {
+				have[c] = deriv{findingID: f.ID}
+			}
 		}
 	}
-	return finding.Finding{}, false
+
+	// Forward-chain to a fixed point.
+	for changed := true; changed; {
+		changed = false
+		for _, r := range rules {
+			if _, done := have[r.output]; done {
+				continue
+			}
+			if hasAll(have, r.inputs) {
+				have[r.output] = deriv{rule: r.id, inputs: r.inputs}
+				changed = true
+			}
+		}
+	}
+
+	var out []Chain
+	for cap, term := range terminals {
+		if _, ok := have[cap]; !ok {
+			continue
+		}
+		if c, ok := buildChain(cap, term, have, byID, h.host); ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func hasAll(have map[capability]deriv, caps []capability) bool {
+	for _, c := range caps {
+		if _, ok := have[c]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// buildChain reconstructs the chain that reaches a terminal capability: the
+// contributing confirmed findings (ordered entry→impact), the composed
+// rationale, and the impact. It returns false unless at least two distinct
+// findings contribute — a single finding is not a chain.
+func buildChain(cap capability, term terminal, have map[capability]deriv, byID map[string]finding.Finding, host string) (Chain, bool) {
+	leafDepth := map[string]int{}      // finding ID -> greatest depth at which it contributes
+	leafCap := map[string]capability{} // finding ID -> a primitive cap it provided (for narration)
+	ruleAt := map[string]int{}         // rule id -> depth of its output cap
+	var walk func(c capability, depth int)
+	walk = func(c capability, depth int) {
+		d := have[c]
+		if d.findingID != "" {
+			if depth >= leafDepth[d.findingID] {
+				leafDepth[d.findingID] = depth
+				if _, ok := leafCap[d.findingID]; !ok || !contextCaps[c] {
+					leafCap[d.findingID] = c
+				}
+			}
+			return
+		}
+		ruleAt[d.rule] = depth
+		for _, in := range d.inputs {
+			walk(in, depth+1)
+		}
+	}
+	walk(cap, 0)
+
+	if len(leafDepth) < 2 {
+		return Chain{}, false
+	}
+
+	// Order the contributing findings entry→impact. Exploit primitives come
+	// before context-only (amplifier) hops so the entry always reads first;
+	// within each group, the deepest and most severe reads as the lead.
+	type lf struct {
+		id    string
+		depth int
+	}
+	var lfs []lf
+	for id, d := range leafDepth {
+		lfs = append(lfs, lf{id, d})
+	}
+	sort.Slice(lfs, func(i, j int) bool {
+		ci, cj := contextCaps[leafCap[lfs[i].id]], contextCaps[leafCap[lfs[j].id]]
+		if ci != cj {
+			return !ci // non-context (exploit) hops first
+		}
+		if lfs[i].depth != lfs[j].depth {
+			return lfs[i].depth > lfs[j].depth
+		}
+		if byID[lfs[i].id].Severity != byID[lfs[j].id].Severity {
+			return byID[lfs[i].id].Severity > byID[lfs[j].id].Severity
+		}
+		return lfs[i].id < lfs[j].id
+	})
+
+	var steps []Step
+	ids := make([]string, 0, len(lfs))
+	entryAssigned := false
+	for _, l := range lfs {
+		f := byID[l.id]
+		pc := leafCap[l.id]
+		role := RoleEscalation
+		switch {
+		case contextCaps[pc]:
+			role = RoleAmplifier
+		case !entryAssigned:
+			role = RoleEntry
+			entryAssigned = true
+		}
+		steps = append(steps, Step{
+			FindingID: f.ID, Type: f.Type, Title: f.Title, Location: f.Location,
+			Severity: f.Severity, Role: role, Narrative: upperFirst(capDesc[pc]) + ".",
+		})
+		ids = append(ids, f.ID)
+	}
+
+	// Rationale: the rule narratives along the path, entry→impact (deepest
+	// output first), prefixed by the confirmed hops.
+	type rd struct {
+		id    string
+		depth int
+	}
+	var rds []rd
+	for id, d := range ruleAt {
+		rds = append(rds, rd{id, d})
+	}
+	sort.Slice(rds, func(i, j int) bool {
+		if rds[i].depth != rds[j].depth {
+			return rds[i].depth > rds[j].depth
+		}
+		return rds[i].id < rds[j].id
+	})
+	byRule := map[string]compRule{}
+	for _, r := range rules {
+		byRule[r.id] = r
+	}
+	parts := make([]string, 0, len(rds))
+	for _, r := range rds {
+		parts = append(parts, byRule[r.id].narrative)
+	}
+	titles := make([]string, 0, len(steps))
+	for _, s := range steps {
+		titles = append(titles, s.Title)
+	}
+	rationale := joinHops(titles) + " were each confirmed on this host. Composed: " +
+		upperFirst(strings.Join(parts, "; ")) + "."
+
+	sort.Strings(ids)
+	sum := sha256.Sum256([]byte(string(cap) + "\x00" + strings.Join(ids, "\x00")))
+	return Chain{
+		ID: hex.EncodeToString(sum[:8]), Rule: string(cap), Title: term.title,
+		Severity: term.severity, Asset: host, Rationale: rationale,
+		Impact: term.impact, Steps: steps,
+	}, true
+}
+
+// ---- grouping & helpers ---------------------------------------------------
+
+type hostView struct {
+	host     string
+	findings []finding.Finding
 }
 
 func groupByHost(fs []finding.Finding) []hostView {
-	m := map[string]map[string][]finding.Finding{}
+	m := map[string][]finding.Finding{}
 	var order []string
 	for _, f := range fs {
 		host := f.Asset
@@ -131,129 +451,19 @@ func groupByHost(fs []finding.Finding) []hostView {
 		if host == "" {
 			continue
 		}
-		if m[host] == nil {
-			m[host] = map[string][]finding.Finding{}
+		if _, ok := m[host]; !ok {
 			order = append(order, host)
 		}
-		m[host][f.Type] = append(m[host][f.Type], f)
+		m[host] = append(m[host], f)
 	}
 	sort.Strings(order)
-	// Keep each type's findings in a stable order so chain IDs are deterministic.
-	for _, byType := range m {
-		for _, group := range byType {
-			sort.Slice(group, func(i, j int) bool { return group[i].ID < group[j].ID })
-		}
-	}
 	out := make([]hostView, 0, len(order))
 	for _, h := range order {
-		out = append(out, hostView{host: h, byType: m[h]})
+		fs := m[h]
+		sort.Slice(fs, func(i, j int) bool { return fs[i].ID < fs[j].ID })
+		out = append(out, hostView{host: h, findings: fs})
 	}
 	return out
-}
-
-// rule tries to build one chain from a host's findings.
-type rule func(hostView) (Chain, bool)
-
-// The rule set is deliberately small and every rule is a textbook composition:
-// each fires only when all of its hops are present as confirmed findings on the
-// same host, and each names an impact that genuinely exceeds the sum of its
-// hops. Breadth here is a trap — an unsound chain is worse than none.
-var rules = []rule{xssToAccountTakeover, weakSessionToMassIDOR, sqlInjectionToCredentialStore}
-
-// xssToAccountTakeover: reflected XSS + a session cookie without HttpOnly.
-// Script injected through the XSS runs in the authenticated origin and can read
-// the session cookie, so a victim's session can be exfiltrated and replayed.
-func xssToAccountTakeover(h hostView) (Chain, bool) {
-	xss, ok := h.first("reflected-xss")
-	if !ok {
-		return Chain{}, false
-	}
-	cookie, ok := h.scriptReadableCookie()
-	if !ok {
-		return Chain{}, false
-	}
-	steps := []Step{
-		step(xss, RoleEntry, "Attacker-controlled script executes in a victim's browser within this origin."),
-		step(cookie, RoleEscalation, "The session cookie is set without HttpOnly, so that script can read it via document.cookie and exfiltrate it."),
-	}
-	return build("xss-to-account-takeover",
-		"Session hijack: reflected XSS reads a script-exposed session cookie",
-		h.host,
-		"A reflected XSS and a session cookie missing HttpOnly were both confirmed on this host. Neither is account takeover on its own, but together they are: the XSS runs attacker script in the authenticated origin, and the missing HttpOnly flag lets that script read and steal the session cookie.",
-		"An attacker can steal a logged-in victim's session and act fully as that user — account takeover — without ever knowing the victim's password.",
-		steps), true
-}
-
-// weakSessionToMassIDOR: broken object-level authorization + a session-handling
-// weakness. The session weakness yields or preserves a foothold session; the
-// IDOR then turns that one session into access to every user's objects.
-func weakSessionToMassIDOR(h hostView) (Chain, bool) {
-	idor, ok := h.first("idor-bola")
-	if !ok {
-		return Chain{}, false
-	}
-	sess, ok := h.first("session-fixation", "session-invalidation", "session-in-url")
-	if !ok {
-		return Chain{}, false
-	}
-	steps := []Step{
-		step(sess, RoleEntry, "The session-handling weakness lets an attacker obtain or hold onto a valid authenticated session."),
-		step(idor, RoleEscalation, "With any authenticated session, object identifiers can be walked to read other users' objects — ownership is not enforced."),
-	}
-	return build("weak-session-to-mass-idor",
-		"Mass cross-user data access: weak session handling feeds broken object authorization",
-		h.host,
-		"Broken object-level authorization and a session-handling weakness were both confirmed on this host. The session weakness gives an attacker a usable session; the IDOR then removes the one barrier that would have kept that session to a single account's data.",
-		"A single foothold session becomes bulk data exposure: an attacker can read arbitrary users' objects by enumerating identifiers, across the whole user base.",
-		steps), true
-}
-
-// sqlInjectionToCredentialStore: SQL injection (classic or through a GraphQL
-// argument) on a host that other confirmed findings show is an authenticated,
-// multi-user application. The injection reaches the store behind that login.
-func sqlInjectionToCredentialStore(h hostView) (Chain, bool) {
-	sqli, ok := h.first("sqli-error", "graphql-sqli")
-	if !ok {
-		return Chain{}, false
-	}
-	ctxF, ok := h.first("idor-bola", "session-fixation", "session-invalidation", "session-in-url", "insecure-cookie")
-	if !ok {
-		return Chain{}, false
-	}
-	steps := []Step{
-		step(sqli, RoleEntry, "An injectable query lets an attacker run arbitrary SQL against the application's database."),
-		step(ctxF, RoleAmplifier, "Other confirmed findings show this host runs an authenticated, multi-user session — so the database behind it holds credentials and session material."),
-	}
-	return build("sqli-to-credential-store",
-		"Credential-store compromise: SQL injection in an authenticated application",
-		h.host,
-		"A SQL injection and independent evidence of an authenticated, multi-user session were both confirmed on this host. The injection therefore reaches the credential and session store behind the login, not a throwaway database.",
-		"An attacker can read the credential store directly, recover or forge session material, and authenticate as any user — bypassing the login entirely and compromising every account.",
-		steps), true
-}
-
-func step(f finding.Finding, role Role, narrative string) Step {
-	return Step{
-		FindingID: f.ID, Type: f.Type, Title: f.Title, Location: f.Location,
-		Severity: f.Severity, Role: role, Narrative: narrative,
-	}
-}
-
-// build assembles a chain, unions the hop evidence, and derives a stable ID.
-// Chain severity is Critical: every rule in this package composes to full
-// account, tenant, or credential compromise.
-func build(ruleID, title, host, rationale, impact string, steps []Step) Chain {
-	ids := make([]string, 0, len(steps))
-	for _, s := range steps {
-		ids = append(ids, s.FindingID)
-	}
-	sort.Strings(ids)
-	sum := sha256.Sum256([]byte(ruleID + "\x00" + strings.Join(ids, "\x00")))
-	return Chain{
-		ID: hex.EncodeToString(sum[:8]), Rule: ruleID, Title: title,
-		Severity: finding.Critical, Asset: host, Rationale: rationale,
-		Impact: impact, Steps: steps,
-	}
 }
 
 // withEvidence fills each chain's Evidence with the union of its hops' ledger
@@ -278,6 +488,26 @@ func withEvidence(chains []Chain, all []finding.Finding) []Chain {
 		chains[i].Evidence = ev
 	}
 	return chains
+}
+
+func joinHops(titles []string) string {
+	switch len(titles) {
+	case 0:
+		return ""
+	case 1:
+		return titles[0]
+	case 2:
+		return titles[0] + " and " + titles[1]
+	default:
+		return strings.Join(titles[:len(titles)-1], ", ") + ", and " + titles[len(titles)-1]
+	}
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func hostOf(raw string) string {

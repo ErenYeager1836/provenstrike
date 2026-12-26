@@ -115,7 +115,7 @@ func TestReportSurfacesAttackChains(t *testing.T) {
 	if err := r.Markdown(&md); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(md.String(), "## Attack chains") || !strings.Contains(md.String(), "Session hijack") {
+	if !strings.Contains(md.String(), "## Attack chains") || !strings.Contains(md.String(), "Account takeover") {
 		t.Error("markdown is missing the attack-chains section")
 	}
 	if err := r.HTML(&html); err != nil {
