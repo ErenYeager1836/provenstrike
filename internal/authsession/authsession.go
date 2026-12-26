@@ -53,6 +53,48 @@ func Check(ctx context.Context, c *probe.Client, a *scope.Auth) ([]finding.Findi
 	return out, nil
 }
 
+// Login authenticates through the scoped client and returns the session cookie
+// as a "name=value" Cookie header value, confirmed against the policy's auth
+// signal. ok is false (with no error) when login did not yield an authenticated
+// session — the caller then simply scans unauthenticated. It is used by the
+// engine to carry a logged-in session across the whole scan.
+func Login(ctx context.Context, c *probe.Client, a *scope.Auth) (cookie string, ok bool, err error) {
+	if a == nil || a.LoginURL == "" {
+		return "", false, nil
+	}
+	exLogin, err := login(ctx, c, a, "")
+	if err != nil {
+		return "", false, err
+	}
+	name, val := sessionNV(a, exLogin)
+	if name == "" {
+		name = cookieName(a)
+	}
+	if val == "" {
+		return "", false, nil
+	}
+	ck := nv(name, val)
+	if a.AuthedURL == "" || a.AuthedSig == "" {
+		return ck, true, nil // no signal to check against; trust the login response
+	}
+	authed, _, err := authedEx(ctx, c, a, ck)
+	if err != nil {
+		return "", false, err
+	}
+	return ck, authed, nil
+}
+
+// Authed reports whether the given "name=value" session cookie still
+// authenticates against the policy's auth signal. The engine uses it to keep a
+// scan's session alive and re-login when it drops.
+func Authed(ctx context.Context, c *probe.Client, a *scope.Auth, cookie string) (bool, error) {
+	if a == nil || a.AuthedURL == "" || a.AuthedSig == "" {
+		return false, nil
+	}
+	ok, _, err := authedEx(ctx, c, a, cookie)
+	return ok, err
+}
+
 // --- session fixation ---
 
 func checkFixation(ctx context.Context, c *probe.Client, a *scope.Auth) (*finding.Finding, error) {

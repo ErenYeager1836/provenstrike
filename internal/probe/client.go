@@ -89,6 +89,38 @@ type Client struct {
 	interval time.Duration
 	next     time.Time
 	resolver func(ctx context.Context, host string) ([]netip.Addr, error)
+	sessHdr  map[string]string // headers carried on every probe (authenticated scan)
+}
+
+// SetSessionHeaders installs headers added to every subsequent request (used by
+// authenticated scanning to carry a logged-in session cookie). Passing nil
+// clears them. The stateful session checks are exempt (see Do): they manage
+// their own cookies, so a global session never pollutes their controls. A
+// request's own Headers still override these.
+func (c *Client) SetSessionHeaders(h map[string]string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if h == nil {
+		c.sessHdr = nil
+		return
+	}
+	c.sessHdr = make(map[string]string, len(h))
+	for k, v := range h {
+		c.sessHdr[k] = v
+	}
+}
+
+func (c *Client) sessionHeaders() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.sessHdr) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(c.sessHdr))
+	for k, v := range c.sessHdr {
+		out[k] = v
+	}
+	return out
 }
 
 // Options tune a client; zero values are fine.
@@ -217,6 +249,14 @@ func (c *Client) Do(ctx context.Context, req Request, purpose string) (*Exchange
 	hr.Header.Set("User-Agent", "provenstrike/0.1 (+authorised security test)")
 	for k, v := range c.policy.Headers {
 		hr.Header.Set(k, v)
+	}
+	// Authenticated-scan session headers, carried on every probe EXCEPT the
+	// stateful session checks, which manage their own cookies and rely on
+	// unauthenticated controls (a global cookie would make those unsound).
+	if !strings.HasPrefix(purpose, "authsession:") {
+		for k, v := range c.sessionHeaders() {
+			hr.Header.Set(k, v)
+		}
 	}
 	for k, v := range req.Headers {
 		if strings.EqualFold(k, "Host") {

@@ -179,6 +179,14 @@ building the same replay recipe the built-ins use. A template with no control
 can only reach `firm` — it is never promoted to `confirmed` without a passing
 control. Templates are appended to the registry via `engine.Options.ExtraDetectors`.
 
+**Authenticated scanning.** When the policy carries an `auth` block, the engine
+logs in before the crawl (`authsession.Login`) and installs the session cookie
+on the client via `SetSessionHeaders`, so the crawl and every detector reach the
+authenticated surface. It re-checks the session at each round and re-logs-in if
+it dropped. The session is carried on every probe *except* those whose purpose
+is prefixed `authsession:` — the stateful checks below, which must control their
+own cookies. Login failure is non-fatal: the scan proceeds unauthenticated.
+
 **Stateful session checks** (`internal/authsession`) don't fit the per-endpoint
 model, so they live apart and run only when the policy carries an opt-in `auth`
 block. They log in through the scoped client (which keeps no cookie jar and does

@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Authenticated scanning. When the policy carries an `auth` block, the engine
+  now logs in before crawling and carries the session cookie on every probe
+  (crawl and all detectors), so the authenticated surface is actually scanned.
+  It keeps the session alive across rounds and re-authenticates if it drops. The
+  stateful session checks (fixation, logout) are exempt from the global session,
+  so their unauthenticated controls stay sound. Login failure is non-fatal.
 - Verified detector templates. `provenstrike scan -templates <dir>` loads
   declarative JSON detectors (parameter injection) with no Go and no recompile.
   Unlike a one-shot template, each is turned into the standard replay recipe:

@@ -81,6 +81,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Headless / SPA** | Static JS discovery + optional real-browser CDP pass | Varies | Often none |
 | **GraphQL** | Endpoint discovery + introspection & suggestion checks, replay-verified | Rarely | Rarely |
 | **Custom detectors** | JSON templates, each held to the replay+control contract | Templates = one-shot matches | Vendor rules |
+| **Authenticated surface** | Logs in, carries the session on every probe, re-auths on drop | Varies | Often cookie-only |
 
 The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
 but it is never allowed to make provenstrike *wrong about what it found*.
@@ -226,14 +227,22 @@ non-URL control value must not). If the target can't route back to the scanner
 host, SSRF simply goes unconfirmed — it is never falsely confirmed. Disable the
 collaborator with `-no-oob`.
 
-### Authenticated session testing (opt-in)
+### Authenticated scanning & session testing (opt-in)
 
-Session fixation and logout invalidation are stateful: they need a login. Add an
-optional `auth` block to the policy and provenstrike will log in through the
-scoped client, then test the session lifecycle. A finding is confirmed only when
-the flaw reproduces **and** a control holds — a random session id must not look
-authenticated, and an unauthenticated request must not satisfy the auth signal —
-so a session is never mistaken for a page banner.
+Most of an app's attack surface is behind a login. Add an optional `auth` block
+to the policy and provenstrike will **log in before crawling and carry the
+session on every probe**, so the crawl and every detector reach the
+authenticated surface. It keeps the session alive across planning rounds and
+re-authenticates automatically if the session drops mid-scan. A failed login is
+never fatal — the scan continues unauthenticated.
+
+The same `auth` block also drives the stateful **session checks** — session
+fixation and logout invalidation. Those run on their own pristine cookies (the
+global session is never injected into them), so their controls stay sound: a
+finding is confirmed only when the flaw reproduces **and** a control holds — a
+random session id must not look authenticated, and an unauthenticated request
+must not satisfy the auth signal — so a session is never mistaken for a page
+banner.
 
 ```json
 "auth": {
