@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-26
+
 ### Changed
 - CI: bumped `actions/checkout` to v7.0.1 and `actions/setup-go` to v7.1.0 (both
   now run on Node 24, clearing the Node 20 deprecation warning). Actions remain
   SHA-pinned with version comments.
+
+### Added
+- This changelog (`CHANGELOG.md`), covering every release back to v0.1.0.
 
 ## [0.1.7] - 2026-12-26
 
@@ -82,7 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `provenstrike verify`, and the first detector set. Single Go binary, zero
   external dependencies, no `go.sum`.
 
-[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.4...v0.1.5
