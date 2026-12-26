@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
+Showcase and validation for the v0.2.0 features — no behaviour changes to the
+scanner itself.
+
 ### Changed
 - Refreshed the README demo GIF (`docs/demo.gif`) to show the v0.2.0 story end to
   end: scan DVGA → GraphQL introspection confirmed → verify the ledger → sign an
@@ -136,7 +141,8 @@ all preserving zero external dependencies and the replay-verified contract.
   `provenstrike verify`, and the first detector set. Single Go binary, zero
   external dependencies, no `go.sum`.
 
-[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.6...v0.1.7
