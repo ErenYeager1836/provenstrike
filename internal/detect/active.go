@@ -225,6 +225,10 @@ var sqlErrorSignatures = []string{
 	"psql: error",
 	"sqlite3::",
 	"sqlitexception",
+	"sqlite_error",           // Node better-sqlite3 / node-sqlite3
+	"sequelizedatabaseerror", // Sequelize ORM (Node)
+	"sqlstate",               // JDBC / many drivers
+	"unterminated quoted string",
 	"org.hibernate",
 	"ora-00933",
 	"ora-01756",

@@ -51,6 +51,18 @@ func vulnFixture() *httptest.Server {
 		}
 		fmt.Fprint(w, "ok")
 	})
+	mux.HandleFunc("/dbsearch", func(w http.ResponseWriter, r *http.Request) {
+		// Mirrors OWASP Juice Shop (Node + Sequelize + SQLite): an unbalanced
+		// quote surfaces a SQLITE_ERROR. Regression target for the Node-style
+		// error signatures.
+		w.Header().Set("Content-Type", "text/html")
+		if strings.Contains(r.URL.Query().Get("q"), "'") {
+			w.WriteHeader(500)
+			fmt.Fprint(w, `<title>Error: SQLITE_ERROR: near "'%'": syntax error</title>`)
+			return
+		}
+		fmt.Fprint(w, `{"status":"success","data":[]}`)
+	})
 	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); o != "" {
 			w.Header().Set("Access-Control-Allow-Origin", o)
@@ -178,6 +190,18 @@ func TestSQLiConfirmed(t *testing.T) {
 	}
 	if f.Verify == nil || len(f.Verify.PositiveIDs) == 0 {
 		t.Fatal("confirmed SQLi has no verification evidence")
+	}
+}
+
+func TestSQLiConfirmedSQLiteNode(t *testing.T) {
+	srv := vulnFixture()
+	defer srv.Close()
+	c := fixtureClient(t, srv)
+	cands, _ := detect.ErrorSQLi{}.Run(context.Background(), c, detect.Target{URL: srv.URL + "/dbsearch", Params: map[string]string{"q": "apple"}})
+	got := confirm(t, c, cands)
+	f, ok := got["sqli-error"]
+	if !ok || f.Confidence != finding.Confirmed {
+		t.Fatalf("Node/SQLite error-based SQLi not confirmed: %+v", got)
 	}
 }
 
