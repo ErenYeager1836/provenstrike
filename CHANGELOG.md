@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Refreshed the README demo GIF (`docs/demo.gif`) to show the v0.2.0 story end to
+  end: scan DVGA → GraphQL introspection confirmed → verify the ledger → sign an
+  attestation → verify it OFFLINE with the independent stdlib-only verifier.
+  `docs/demo.sh` reproduces it.
+
 ### Added
 - `BENCHMARKS.md`: a second real-app run against the Damn Vulnerable GraphQL
   Application — GraphQL introspection confirmed by replay (field suggestions
