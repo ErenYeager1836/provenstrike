@@ -135,3 +135,82 @@ docker rm -f juice
 
 The append-only ledger refuses to overwrite an existing file (a safety
 property), so use a fresh `-ledger` path for each run.
+
+---
+
+# Benchmark: DVGA (GraphQL) + the full attestation chain
+
+A second run against a different real app — [Damn Vulnerable GraphQL
+Application](https://github.com/dolevf/Damn-Vulnerable-GraphQL-Application)
+(`dolevf/dvga`) — exercises the GraphQL detectors and then takes the evidence
+through the whole sign/verify chain, including the independent verifier.
+
+## Target
+
+| | |
+|---|---|
+| Application | Damn Vulnerable GraphQL Application |
+| Image | `dolevf/dvga:latest` |
+| Host | `127.0.0.1:5013` (local container `dvga`) |
+| Endpoint | `POST /graphql` |
+
+## Result
+
+Policy: targets `/graphql` and `/`, `allow_hosts` 127.0.0.1, `allow_ports`
+[5013], rate 60, `max_requests` 800, `max_depth` 2.
+
+```
+Scan complete: 71 findings (crit=0 high=0 medium=1 low=47 info=23)
+  CONFIRMED  medium  graphql-introspection (CWE-200)  @ /graphql
+  firm       low/info  missing security headers (CSP, nosniff, framing) x70
+requests: 281 sent, 0 refused by scope
+LEDGER OK — 355 entries, head 57b10d53ac4695fba645a9fbdb23c08ededfbaf8e175d2ef657b16d5259d9133
+```
+
+- **GraphQL introspection — confirmed by replay.** The schema came back on a
+  fresh replay and the plain `{__typename}` control did not, so it is reported
+  as *confirmed* (CWE-200), with 6 ledger entries as evidence.
+- **Field suggestions — correctly NOT reported.** This build of DVGA rejects an
+  unknown field without a "Did you mean …" hint, so the field-suggestion
+  detector stayed quiet. A scanner that flagged it anyway would be guessing;
+  provenstrike's control-first contract makes the true negative automatic.
+- The low/info findings are missing security headers across many static assets
+  — the same per-endpoint noise characteristic noted for Juice Shop's CORS/CSP.
+
+## The attestation chain on a live run
+
+The same run was signed and then verified two ways — by provenstrike, and by
+the independent, standard-library-only verifier that imports no provenstrike
+code at all:
+
+```bash
+provenstrike keygen -o bench
+provenstrike attest sign   -ledger dvga.ledger.jsonl -key bench.key -report dvga.report.json
+provenstrike attest verify -bundle dvga.ledger.attestation.json -ledger dvga.ledger.jsonl -pubkey bench.pub
+# SIGNATURE OK — signer matches the pinned public key; 1 confirmed; LEDGER OK
+
+cd examples/verify-attestation   # stdlib only, zero provenstrike imports
+go run . -bundle …/dvga.ledger.attestation.json -ledger …/dvga.ledger.jsonl -pubkey …/bench.pub
+# SIGNATURE OK … ledger SHA-256 matches … hash chain recomputed OK — 355 entries … LEDGER OK
+```
+
+Both accept the genuine bundle; both reject a tampered ledger. See
+[ATTESTATION.md](ATTESTATION.md) for the format.
+
+## A note on authenticated scanning
+
+DVGA has no login, so it does not exercise the authenticated-scan path. That
+feature is validated by a deterministic engine test
+(`internal/engine/authscan_test.go`): an XSS endpoint reachable only from an
+authenticated page is found **with** the `auth` block and not **without** it,
+proving the session — not unauthenticated crawling — got there. A live
+multi-service benchmark (e.g. crAPI) is future work.
+
+## Reproducing
+
+```bash
+docker run --rm -d --name dvga -e WEB_HOST=0.0.0.0 -e WEB_PORT=5013 -p 127.0.0.1:5013:5013 dolevf/dvga:latest
+provenstrike scan -policy dvga.json -format json -out dvga.report.json -ledger dvga.ledger.jsonl
+provenstrike verify -ledger dvga.ledger.jsonl
+docker rm -f dvga
+```

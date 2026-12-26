@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `BENCHMARKS.md`: a second real-app run against the Damn Vulnerable GraphQL
+  Application — GraphQL introspection confirmed by replay (field suggestions
+  correctly not reported on a build that omits them), and the full sign/verify
+  chain exercised on the live run, verified by both provenstrike and the
+  independent stdlib-only verifier.
 - `ATTESTATION.md` specifies the signed-attestation format (bundle schema,
   canonical signing bytes, ledger hash chain), and `examples/verify-attestation`
   is an independent, standard-library-only verifier (zero provenstrike imports)
