@@ -93,7 +93,7 @@ See [BENCHMARKS.md](BENCHMARKS.md) for a run against OWASP Juice Shop.
 ## Quick start
 
 ```bash
-go install github.com/ErenYeager1836/provenstrike/cmd/provenstrike@latest
+go install github.com/ErenYeager1836/provenstrike/cmd/provenstrike@v0.2.1
 
 provenstrike init -o policy.json      # scaffold an engagement policy, then edit it
 provenstrike scan -policy policy.json # headless scan → report on stdout
@@ -318,7 +318,7 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: ErenYeager1836/provenstrike@v0.1.8
+      - uses: ErenYeager1836/provenstrike@v0.2.1
         with:
           target: https://staging.example.com/
           authorized-by: Platform Security
