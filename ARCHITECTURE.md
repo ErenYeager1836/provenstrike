@@ -147,6 +147,12 @@ swapped finding fails. Keys are PEM-wrapped raw Ed25519 (seed for the private
 key); the whole package is `crypto/ed25519` + `crypto/sha256` + `encoding/pem`,
 no external signing library.
 
+The bundle format is specified in `ATTESTATION.md`, and
+`examples/verify-attestation` is an independent verifier (one stdlib-only Go
+file, no provenstrike imports) — the "verify offline, trust nobody" property is
+only real if someone other than provenstrike can implement it, so we ship one
+and test it against genuine bundles.
+
 ---
 
 ## The two graphs (`internal/graph`)

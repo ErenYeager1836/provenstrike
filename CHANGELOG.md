@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ATTESTATION.md` specifies the signed-attestation format (bundle schema,
+  canonical signing bytes, ledger hash chain), and `examples/verify-attestation`
+  is an independent, standard-library-only verifier (zero provenstrike imports)
+  tested against genuine bundles — so the "verify offline, trust nobody"
+  property is demonstrably implementable by a third party.
+
 ## [0.2.0] - 2026-12-26
 
 Four features that push provenstrike past typical autonomous / LLM scanners,

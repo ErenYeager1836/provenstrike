@@ -403,6 +403,17 @@ so a tampered ledger or a swapped finding fails, and `-pubkey` pins the exact
 signer you trust. Ed25519 + SHA-256 + PEM, all Go stdlib: nothing extra to trust
 in the supply chain.
 
+The format is specified in [ATTESTATION.md](ATTESTATION.md), and
+[`examples/verify-attestation`](examples/verify-attestation/main.go) is a
+**fully independent verifier — one Go file, standard library only, zero
+provenstrike imports** — so a client or auditor can verify a bundle without
+trusting or installing provenstrike at all:
+
+```bash
+cd examples/verify-attestation
+go run . -bundle ../../run.ledger.attestation.json -ledger ../../run.ledger.jsonl -pubkey ../../signer.pub
+```
+
 ## Run history and diffing
 
 Every scan is saved to a local history (`.provenstrike/history` by default), so
