@@ -91,6 +91,33 @@ func vulnFixture() *httptest.Server {
 			fmt.Fprint(w, `{"errors":[{"message":"bad query"}]}`)
 		}
 	})
+	mux.HandleFunc("/graphql-sqli", func(w http.ResponseWriter, r *http.Request) {
+		// GraphQL whose user(id: ID) resolver concatenates the id into SQL: an
+		// unbalanced quote (odd number of ') raises a DB error; balanced does not.
+		w.Header().Set("Content-Type", "application/json")
+		var in struct {
+			Query string `json:"query"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &in)
+		switch {
+		case strings.Contains(in.Query, "__schema"):
+			fmt.Fprint(w, `{"data":{"__schema":{"queryType":{"fields":[`+
+				`{"name":"user","type":{"kind":"OBJECT","name":"User","ofType":null},`+
+				`"args":[{"name":"id","type":{"kind":"SCALAR","name":"ID","ofType":null}}]}`+
+				`]}}}}`)
+		case strings.Contains(in.Query, "user("):
+			if strings.Count(in.Query, "'")%2 == 1 { // unbalanced quote reaches SQL
+				fmt.Fprint(w, `{"errors":[{"message":"unterminated quoted string at or near near the user query"}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"data":{"user":{"__typename":"User"}}}`)
+		case strings.Contains(in.Query, "__typename"):
+			fmt.Fprint(w, `{"data":{"__typename":"Query"}}`)
+		default:
+			fmt.Fprint(w, `{"errors":[{"message":"bad query"}]}`)
+		}
+	})
 	mux.HandleFunc("/graphql-hardened", func(w http.ResponseWriter, r *http.Request) {
 		// GraphQL with introspection AND suggestions disabled: must NOT be flagged.
 		w.Header().Set("Content-Type", "application/json")

@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **GraphQL argument injection (error-based SQLi).** When introspection is
+  readable, the GraphQL detector now reads the schema to find Query fields that
+  take a `String`/`ID` argument and tests error-based SQL injection through that
+  argument (CWE-89): a quote-break must raise a database error and a balanced
+  control must not. It reaches resolvers that query-string/form fuzzers never
+  touch, injects only where other arguments are optional, and is bounded to a
+  few fields. No batching/aliasing (DoS) probes.
 - **Broken object-level authorization (IDOR/BOLA) detector.** A new optional
   second identity (`auth2`) enables a two-identity, cross-session access-control
   test: provenstrike crawls as user A, collects the object URLs A accessed, and

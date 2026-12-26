@@ -43,6 +43,7 @@ func (d GraphQL) Run(ctx context.Context, c *probe.Client, t Target) ([]finding.
 		if cand, ok := d.fieldSuggestions(ctx, c, endpoint); ok {
 			out = append(out, cand)
 		}
+		out = append(out, d.argInjection(ctx, c, endpoint)...)
 		// One GraphQL endpoint per app is the norm; stop once found.
 		return out, nil
 	}

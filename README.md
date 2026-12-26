@@ -79,7 +79,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Supply chain** | **Zero third-party deps, no `go.sum`**, one static binary | Large dependency tree | Large dependency tree |
 | **Tool isolation** | External tools in ephemeral hardened containers (ARTEX-style) | Varies | N/A |
 | **Headless / SPA** | Static JS discovery + optional real-browser CDP pass | Varies | Often none |
-| **GraphQL** | Endpoint discovery + introspection & suggestion checks, replay-verified | Rarely | Rarely |
+| **GraphQL** | Discovery + introspection/suggestion checks **and error-based SQLi through schema-discovered arguments**, replay-verified | Rarely | Rarely |
 | **Custom detectors** | JSON templates, each held to the replay+control contract | Templates = one-shot matches | Vendor rules |
 | **Authenticated surface** | Logs in, carries the session on every probe, re-auths on drop | Varies | Often cookie-only |
 | **Object-level auth (IDOR/BOLA)** | Two identities; confirms user B reads user A's object, with an unauth control | Rarely / unsound | Rarely |
@@ -203,6 +203,7 @@ dependency. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | Directory listing | low | index signature |
 | GraphQL introspection enabled | medium | schema returned on replay; plain data query (control) does not |
 | GraphQL field suggestions | low | "Did you mean …" on a misspelled field; a valid field (control) does not |
+| SQL injection via GraphQL argument | critical | a quote-break in a schema-discovered String/ID argument raises a DB error; a balanced control does not |
 | Broken object-level auth (IDOR/BOLA) | high | with two identities, user B receives user A's exact object twice; the same request unauthenticated does not (so it is access-controlled but not owner-scoped) |
 
 ### GraphQL
@@ -217,6 +218,15 @@ introspection off). Both go through the same confirm-or-drop replay contract:
 the signal must reproduce and a benign control query must stay quiet. provenstrike
 does **not** send batched/aliased amplification queries — those are
 denial-of-service probes, which it never performs.
+
+When introspection is readable, provenstrike goes a step further than schema
+disclosure: it reads the schema to find Query fields that take a `String`/`ID`
+argument and tests **error-based SQL injection through that argument**. A
+quote-break injected into the argument must raise a database error and a balanced
+control must not — the same contract the HTTP SQLi detector uses, but reaching a
+GraphQL resolver that query-string and form fuzzers never touch. It only injects
+into fields whose other arguments are optional (so the query is valid and
+actually executes), and it is bounded to a handful of fields.
 
 ### Out-of-band confirmation (SSRF)
 

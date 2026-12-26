@@ -177,6 +177,11 @@ headers, cookie flags and session-id-in-URL. A **GraphQL** detector discovers an
 endpoint (at the target or the usual paths from the site root) and checks
 introspection and field-suggestion disclosure, each replay-verified with a
 benign control; it performs no batching/aliasing amplification (DoS) probes.
+When introspection is readable it also reads the schema (`injectableFields`) to
+find Query fields taking a `String`/`ID` argument and tests error-based SQL
+injection through that argument — a quote-break must raise a DB error and a
+balanced control must not — reaching resolvers that query-string/form fuzzers
+never touch, bounded to a few fields whose other arguments are optional.
 
 **Templates** (`LoadTemplates`) let a detector be added as a JSON file with no
 Go. A template describes a parameter injection, a response matcher and a benign
