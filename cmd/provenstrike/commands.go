@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ErenYeager1836/provenstrike/internal/attest"
 	"github.com/ErenYeager1836/provenstrike/internal/engine"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
 	"github.com/ErenYeager1836/provenstrike/internal/ledger"
@@ -20,6 +22,13 @@ import (
 	"github.com/ErenYeager1836/provenstrike/internal/server"
 	"github.com/ErenYeager1836/provenstrike/internal/store"
 )
+
+func ledgerKey() []byte {
+	if k := os.Getenv("PROVENSTRIKE_LEDGER_KEY"); k != "" {
+		return []byte(k)
+	}
+	return nil
+}
 
 func cmdScan(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
@@ -470,6 +479,207 @@ func cmdDiff(args []string) error {
 		printDiffLists(os.Stdout, d)
 	}
 	return nil
+}
+
+func cmdKeygen(args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
+	prefix := fs.String("o", "provenstrike", "output prefix: writes <prefix>.key and <prefix>.pub")
+	force := fs.Bool("force", false, "overwrite existing key files")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	keyPath := *prefix + ".key"
+	pubPath := *prefix + ".pub"
+	if !*force {
+		for _, p := range []string{keyPath, pubPath} {
+			if _, err := os.Stat(p); err == nil {
+				return fmt.Errorf("%s already exists (use -force to overwrite)", p)
+			}
+		}
+	}
+	pub, priv, err := attest.GenerateKey()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(keyPath, attest.MarshalPrivate(priv), 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(pubPath, attest.MarshalPublic(pub), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s (private, keep secret) and %s (public, share with verifiers)\n", keyPath, pubPath)
+	fmt.Printf("key id: %s\n", attest.KeyID(pub))
+	return nil
+}
+
+func cmdAttest(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: provenstrike attest sign|verify ...")
+	}
+	switch args[0] {
+	case "sign":
+		return attestSign(args[1:])
+	case "verify":
+		return attestVerify(args[1:])
+	default:
+		return fmt.Errorf("unknown attest subcommand %q (want sign|verify)", args[0])
+	}
+}
+
+func attestSign(args []string) error {
+	fs := flag.NewFlagSet("attest sign", flag.ContinueOnError)
+	ledgerFile := fs.String("ledger", "", "evidence ledger to attest (required)")
+	keyFile := fs.String("key", "", "private key file from `provenstrike keygen` (required)")
+	reportFile := fs.String("report", "", "optional JSON report to embed a findings summary")
+	out := fs.String("out", "", "output path (default: <ledger>.attestation.json)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *ledgerFile == "" || *keyFile == "" {
+		return fmt.Errorf("-ledger and -key are required")
+	}
+	keyPEM, err := os.ReadFile(*keyFile)
+	if err != nil {
+		return err
+	}
+	priv, err := attest.ParsePrivate(keyPEM)
+	if err != nil {
+		return err
+	}
+	ref, err := attest.DigestLedger(*ledgerFile, ledgerKey())
+	if err != nil {
+		return err
+	}
+	stmt := attest.Statement{
+		Type: attest.StatementType, Tool: "provenstrike", Version: version,
+		ProducedAt: time.Now().UTC().Format(time.RFC3339), Ledger: ref,
+	}
+	if *reportFile != "" {
+		rep, err := readReport(*reportFile)
+		if err != nil {
+			return fmt.Errorf("read report: %w", err)
+		}
+		stmt.Engagement = rep.Engagement.ID
+		stmt.Findings = summarise(rep)
+	}
+	b, err := attest.Sign(stmt, priv)
+	if err != nil {
+		return err
+	}
+	outPath := *out
+	if outPath == "" {
+		outPath = strings.TrimSuffix(*ledgerFile, ".jsonl") + ".attestation.json"
+	}
+	f, err := os.Create(outPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := attest.WriteBundle(f, b); err != nil {
+		return err
+	}
+	fmt.Printf("signed attestation written to %s\n", outPath)
+	fmt.Printf("  ledger %s — %d entries, head %s\n", ref.Name, ref.Entries, ref.Head)
+	fmt.Printf("  signer key id %s\n", b.Signature.KeyID)
+	fmt.Printf("verify offline with: provenstrike attest verify -bundle %s -ledger %s\n", outPath, *ledgerFile)
+	return nil
+}
+
+func attestVerify(args []string) error {
+	fs := flag.NewFlagSet("attest verify", flag.ContinueOnError)
+	bundleFile := fs.String("bundle", "", "attestation file to verify (required)")
+	ledgerFile := fs.String("ledger", "", "optional: re-check this ledger matches what was attested")
+	pubFile := fs.String("pubkey", "", "optional: require the signer to be this public key")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *bundleFile == "" {
+		return fmt.Errorf("-bundle is required")
+	}
+	f, err := os.Open(*bundleFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, err := attest.ReadBundle(f)
+	if err != nil {
+		return err
+	}
+	var pin []byte
+	if *pubFile != "" {
+		pem, err := os.ReadFile(*pubFile)
+		if err != nil {
+			return err
+		}
+		p, err := attest.ParsePublic(pem)
+		if err != nil {
+			return err
+		}
+		pin = p
+	}
+	if err := b.Verify(pin); err != nil {
+		fmt.Printf("ATTESTATION INVALID: %v\n", err)
+		return fmt.Errorf("verification failed")
+	}
+	fmt.Printf("SIGNATURE OK — signed by key id %s\n", b.Signature.KeyID)
+	if *pubFile != "" {
+		fmt.Printf("  signer matches the pinned public key\n")
+	}
+	st := b.Statement
+	fmt.Printf("  tool %s %s, produced %s\n", st.Tool, st.Version, st.ProducedAt)
+	if st.Engagement != "" {
+		fmt.Printf("  engagement %s\n", st.Engagement)
+	}
+	fmt.Printf("  attests ledger %s — %d entries, head %s\n", st.Ledger.Name, st.Ledger.Entries, st.Ledger.Head)
+	if st.Findings != nil {
+		fmt.Printf("  findings: %s; %d confirmed\n", countsLine(st.Findings.Counts), len(st.Findings.Confirmed))
+	}
+	if *ledgerFile != "" {
+		if err := st.Ledger.CheckLedger(*ledgerFile, ledgerKey()); err != nil {
+			fmt.Printf("LEDGER DOES NOT MATCH ATTESTATION: %v\n", err)
+			return fmt.Errorf("ledger mismatch")
+		}
+		fmt.Printf("LEDGER OK — %s matches the attestation (sha256, head and entry count)\n", *ledgerFile)
+	} else {
+		fmt.Printf("note: pass -ledger to confirm the evidence file still matches what was signed.\n")
+	}
+	return nil
+}
+
+func readReport(path string) (report.Report, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return report.Report{}, err
+	}
+	defer f.Close()
+	var rep report.Report
+	if err := json.NewDecoder(f).Decode(&rep); err != nil {
+		return report.Report{}, err
+	}
+	return rep, nil
+}
+
+func summarise(rep report.Report) *attest.FindSummary {
+	s := &attest.FindSummary{Counts: rep.Counts}
+	for _, f := range rep.Findings {
+		if f.Verify == nil {
+			continue // only replay-confirmed findings are attested as confirmed
+		}
+		s.Confirmed = append(s.Confirmed, attest.ConfirmedRef{
+			Type: f.Type, Severity: f.Severity.String(), Location: f.Location,
+			Param: f.Param, CWE: f.CWE, Evidence: f.Evidence,
+		})
+	}
+	return s
+}
+
+func countsLine(counts map[string]int) string {
+	order := []string{"critical", "high", "medium", "low", "info"}
+	parts := make([]string, 0, len(order))
+	for _, s := range order {
+		parts = append(parts, fmt.Sprintf("%s=%d", s, counts[s]))
+	}
+	return strings.Join(parts, " ")
 }
 
 func trunc(s string, n int) string {

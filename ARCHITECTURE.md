@@ -130,6 +130,25 @@ actually sent).
 
 ---
 
+## Signed attestations (`internal/attest`)
+
+The ledger establishes **integrity** — nothing was altered. An attestation adds
+**authenticity** — who produced it — in a portable file that verifies offline.
+`attest sign` reads a finished ledger, re-verifies its chain, and signs a compact
+JSON statement committing to the ledger's SHA-256, entry count, chain head and
+replay-confirmed findings. The signature is Ed25519; the public key travels in
+the bundle, and its key id is `hex(sha256(pub))`.
+
+`attest verify` re-derives the signed bytes from the parsed statement (so
+reformatting the file is harmless), checks the Ed25519 signature, optionally
+pins an expected signer, and — given the ledger — re-checks that the file on
+disk still matches the attested digest, head and count. A tampered ledger or a
+swapped finding fails. Keys are PEM-wrapped raw Ed25519 (seed for the private
+key); the whole package is `crypto/ed25519` + `crypto/sha256` + `encoding/pem`,
+no external signing library.
+
+---
+
 ## The two graphs (`internal/graph`)
 
 - The **asset graph** records *what exists*: hosts, endpoints, parameters,
@@ -219,6 +238,7 @@ property while still delivering the feature.
 | `oob` | Out-of-band collaborator sink for SSRF confirmation. |
 | `finding` | Finding / Candidate / Recipe / Severity / Confidence types. |
 | `ledger` | Append-only, hash-chained (optionally HMAC) evidence log. |
+| `attest` | Ed25519-signed, offline-verifiable attestations over a ledger. |
 | `graph` | The asset graph and the exploration graph. |
 | `plan` | Planner interface; deterministic rule planner. |
 | `llm` | Provider-agnostic LLM client that re-ranks the fixed action menu. |
@@ -231,7 +251,7 @@ property while still delivering the feature.
 | `run` | Assembles a complete scan from a policy for the CLI and server. |
 
 `cmd/provenstrike` is the CLI (`init`, `scan`, `serve`, `proxy`, `verify`,
-`report`, `history`, `diff`).
+`report`, `history`, `diff`, `keygen`, `attest`).
 
 ---
 

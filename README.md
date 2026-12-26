@@ -73,6 +73,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Who decides a finding is real** | A deterministic replay verifier (marker + control) | The LLM that reported it | Signature / heuristic match |
 | **False-positive control** | Negative control required before anything is reported | Prompt-dependent | Tuning / manual triage |
 | **Audit trail** | Append-only, hash-chained, HMAC-sealable; report bound to chain head | Chat log / none | Scan log |
+| **Portable proof** | Ed25519-signed attestation, verifiable **offline** against the evidence | None | None |
 | **Scope enforcement** | At the URL, method **and resolved IP at dial time** (DNS-rebind safe) | Usually URL-prefix | Usually URL-prefix |
 | **LLM** | Optimiser only — re-ranks a fixed menu; runs fully without one | Core decision-maker | — |
 | **Supply chain** | **Zero third-party deps, no `go.sum`**, one static binary | Large dependency tree | Large dependency tree |
@@ -323,6 +324,30 @@ PROVENSTRIKE_LEDGER_KEY=... provenstrike verify -ledger run.ledger.jsonl
 ```
 
 If the reported head matches, not a single captured byte was altered.
+
+## Signed attestations — proof a third party can verify offline
+
+The ledger proves **integrity** (nothing was altered). An attestation adds
+**authenticity** (who produced it) in a small, portable file a client, auditor
+or CI gate can verify with no network and no trust in provenstrike.
+
+```bash
+provenstrike keygen -o signer                     # Ed25519 keypair (signer.key / signer.pub)
+provenstrike attest sign   -ledger run.ledger.jsonl -key signer.key -report run.json
+provenstrike attest verify -bundle run.ledger.attestation.json \
+                           -ledger run.ledger.jsonl -pubkey signer.pub
+# SIGNATURE OK — signed by key id 2a01740b…
+#   signer matches the pinned public key
+#   attests ledger run.ledger.jsonl — 98 entries, head e309a077…
+# LEDGER OK — run.ledger.jsonl matches the attestation (sha256, head and entry count)
+```
+
+The signed statement commits to the ledger's SHA-256, entry count and chain
+head, plus the replay-confirmed findings. Verification re-checks the Ed25519
+signature **and** that the evidence file on disk still matches what was signed —
+so a tampered ledger or a swapped finding fails, and `-pubkey` pins the exact
+signer you trust. Ed25519 + SHA-256 + PEM, all Go stdlib: nothing extra to trust
+in the supply chain.
 
 ## Run history and diffing
 

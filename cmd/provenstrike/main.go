@@ -8,6 +8,8 @@
 //	provenstrike diff    show what changed between two runs (new / fixed)
 //	provenstrike verify  check an evidence ledger's hash chain
 //	provenstrike report  render a report from a finished run's artifacts
+//	provenstrike keygen  create an Ed25519 signing keypair
+//	provenstrike attest  sign / verify a portable, offline-verifiable attestation
 //
 // It never acts outside the engagement declared in the policy, and it refuses
 // to run a policy with no authorisation statement.
@@ -47,6 +49,10 @@ func main() {
 		err = cmdVerify(os.Args[2:])
 	case "report":
 		err = cmdReport(os.Args[2:])
+	case "keygen":
+		err = cmdKeygen(os.Args[2:])
+	case "attest":
+		err = cmdAttest(os.Args[2:])
 	case "init":
 		err = cmdInit(os.Args[2:])
 	case "version", "-v", "--version":
@@ -79,6 +85,9 @@ Usage:
   provenstrike proxy   -policy policy.json [-addr 127.0.0.1:8080] [-ca-dir dir] [-ledger file]
   provenstrike verify  -ledger file.ledger.jsonl
   provenstrike report  -ledger file.ledger.jsonl   (verifies then prints a summary)
+  provenstrike keygen  [-o provenstrike]            (writes <prefix>.key and <prefix>.pub)
+  provenstrike attest  sign   -ledger f.jsonl -key provenstrike.key [-report r.json] [-out a.json]
+  provenstrike attest  verify -bundle a.json [-ledger f.jsonl] [-pubkey provenstrike.pub]
 
 Scope is declared in the policy file; provenstrike cannot act outside it.
 Configure an optional LLM planner with PROVENSTRIKE_LLM_PROVIDER / _MODEL / _API_KEY / _BASE_URL.

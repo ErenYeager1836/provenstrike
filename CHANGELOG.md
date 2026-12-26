@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Signed, offline-verifiable attestations. `provenstrike keygen` creates an
+  Ed25519 keypair; `provenstrike attest sign` commits to a ledger's SHA-256,
+  entry count, chain head and replay-confirmed findings and signs it;
+  `provenstrike attest verify` checks the signature, optionally pins the signer
+  (`-pubkey`), and re-checks that the ledger on disk still matches what was
+  signed. The ledger proves integrity; the attestation adds authenticity, in a
+  portable file a third party can verify with no network and no trust in
+  provenstrike. Ed25519 + SHA-256 + PEM, all Go stdlib — no new dependency.
+
 ## [0.1.8] - 2026-12-26
 
 ### Changed
