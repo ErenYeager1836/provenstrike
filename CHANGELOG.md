@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+provenstrike stops at listing findings no longer: it now proves how they
+compose. A capability-based inference engine turns the confirmed findings into
+multi-hop attack chains — each hop an independently replayed finding — all the
+way to the impact they reach together.
+
 ### Added
 - **Attack-chain correlation** (`internal/correlate`): a forward-chaining
   inference engine that composes the *confirmed* findings into multi-hop attack
@@ -187,7 +194,8 @@ all preserving zero external dependencies and the replay-verified contract.
   `provenstrike verify`, and the first detector set. Single Go binary, zero
   external dependencies, no `go.sum`.
 
-[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...v0.2.0
