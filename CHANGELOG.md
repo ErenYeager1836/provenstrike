@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+Two new high-impact detectors that reach where LLM/DAST scanners rarely do —
+object-level authorization and GraphQL argument injection — plus project
+hardening.
+
 ### Added
 - `THREAT_MODEL.md`: an auditable threat model — assets, trust boundaries, ten
   threats mapped to code and tests, and the deliberate non-goals (no DoS, no
@@ -162,7 +168,8 @@ all preserving zero external dependencies and the replay-verified contract.
   `provenstrike verify`, and the first detector set. Single Go binary, zero
   external dependencies, no `go.sum`.
 
-[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.7...v0.1.8
