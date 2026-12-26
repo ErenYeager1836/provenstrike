@@ -12,7 +12,7 @@ Nothing is reported that provenstrike could not reproduce on demand.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ErenYeager1836/provenstrike)](go.mod)
 
-[Architecture deep-dive](ARCHITECTURE.md) · [How it works](#how-it-works) · [Detectors](#detectors)
+[Architecture deep-dive](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [How it works](#how-it-works) · [Detectors](#detectors)
 
 ![provenstrike demo](docs/demo.gif)
 
@@ -64,7 +64,8 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 
 > **Authorised testing only.** provenstrike refuses to run a policy without a
 > written authorisation statement and an expiry date, and it cannot act outside
-> the hosts, ports and paths that policy declares. See [SECURITY.md](SECURITY.md).
+> the hosts, ports and paths that policy declares. See [SECURITY.md](SECURITY.md)
+> and the [threat model](THREAT_MODEL.md) for the full safety design.
 
 ## How it compares
 

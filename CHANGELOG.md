@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `THREAT_MODEL.md`: an auditable threat model — assets, trust boundaries, ten
+  threats mapped to code and tests, and the deliberate non-goals (no DoS, no
+  destructive payloads, no exploitation beyond proof).
+- CI now runs `govulncheck` (a toolchain tool, so the project stays zero-dep) to
+  track known standard-library CVEs.
 - **GraphQL argument injection (error-based SQLi).** When introspection is
   readable, the GraphQL detector now reads the schema to find Query fields that
   take a `String`/`ID` argument and tests error-based SQL injection through that
