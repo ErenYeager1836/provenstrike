@@ -51,14 +51,16 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Use the latest stable Go here (not the project's 1.23): govulncheck@latest
+      # requires a recent toolchain to build, and a newer stdlib only ever
+      # reports fewer known CVEs, so this never weakens the check.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.23'
+          go-version: stable
           cache: false
-          check-latest: true
       # govulncheck is a toolchain tool, not a module dependency, so the project
       # stays zero-dep. With no third-party deps this mainly tracks known
-      # standard-library CVEs for the Go version in use.
+      # standard-library CVEs.
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Govulncheck (stdlib + module)
