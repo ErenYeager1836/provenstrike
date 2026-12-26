@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+Four features that push provenstrike past typical autonomous / LLM scanners,
+all preserving zero external dependencies and the replay-verified contract.
+
 ### Added
 - Authenticated scanning. When the policy carries an `auth` block, the engine
   now logs in before crawling and carries the session cookie on every probe
@@ -113,7 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `provenstrike verify`, and the first detector set. Single Go binary, zero
   external dependencies, no `go.sum`.
 
-[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/ErenYeager1836/provenstrike/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/ErenYeager1836/provenstrike/compare/v0.1.5...v0.1.6
