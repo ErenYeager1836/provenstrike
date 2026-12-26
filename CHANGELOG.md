@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- GraphQL support: endpoint discovery (at the target or the usual paths probed
+  once from the site root) plus two GraphQL-specific detectors — introspection
+  enabled and field-suggestion schema disclosure — each replay-verified with a
+  benign control. No batching/aliasing amplification probes (those are DoS).
 - Signed, offline-verifiable attestations. `provenstrike keygen` creates an
   Ed25519 keypair; `provenstrike attest sign` commits to a ledger's SHA-256,
   entry count, chain head and replay-confirmed findings and signs it;

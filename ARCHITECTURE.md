@@ -167,7 +167,10 @@ Each detector implements a small interface (`Key`, `Severity`, `NeedsParams`,
 `Run`) and, for active checks, returns candidates carrying a Recipe. Built-ins
 cover reflected XSS, error-based SQLi, SSTI, path traversal / LFI, CRLF, open
 redirect, CORS, SSRF (out-of-band), exposed files, directory listing, security
-headers, cookie flags and session-id-in-URL.
+headers, cookie flags and session-id-in-URL. A **GraphQL** detector discovers an
+endpoint (at the target or the usual paths from the site root) and checks
+introspection and field-suggestion disclosure, each replay-verified with a
+benign control; it performs no batching/aliasing amplification (DoS) probes.
 
 **Stateful session checks** (`internal/authsession`) don't fit the per-endpoint
 model, so they live apart and run only when the policy carries an opt-in `auth`
@@ -232,7 +235,7 @@ property while still delivering the feature.
 | `scope` | Engagement policy: parse, validate, and the host/IP/port/path checks. |
 | `probe` | Scoped, rate-limited, recording HTTP client; the `ScopedDialer` chokepoint. |
 | `crawl` | Breadth-first, scope-bound crawl; SPA/JS endpoint discovery. |
-| `detect` | The detectors and their reproduction recipes. |
+| `detect` | The detectors and their reproduction recipes (incl. GraphQL). |
 | `authsession` | Stateful session-fixation / logout-invalidation checks. |
 | `verify` | The replay verifier (marker + control). |
 | `oob` | Out-of-band collaborator sink for SSRF confirmation. |

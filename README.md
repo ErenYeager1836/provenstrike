@@ -79,6 +79,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Supply chain** | **Zero third-party deps, no `go.sum`**, one static binary | Large dependency tree | Large dependency tree |
 | **Tool isolation** | External tools in ephemeral hardened containers (ARTEX-style) | Varies | N/A |
 | **Headless / SPA** | Static JS discovery + optional real-browser CDP pass | Varies | Often none |
+| **GraphQL** | Endpoint discovery + introspection & suggestion checks, replay-verified | Rarely | Rarely |
 
 The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
 but it is never allowed to make provenstrike *wrong about what it found*.
@@ -197,6 +198,21 @@ dependency. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | Security headers (CSP, HSTS, framing, nosniff) | low/info | single-response observation |
 | Insecure cookie flags | low | `Set-Cookie` attribute analysis |
 | Directory listing | low | index signature |
+| GraphQL introspection enabled | medium | schema returned on replay; plain data query (control) does not |
+| GraphQL field suggestions | low | "Did you mean …" on a misspelled field; a valid field (control) does not |
+
+### GraphQL
+
+provenstrike discovers a GraphQL endpoint — at the target, or at the usual paths
+(`/graphql`, `/api/graphql`, …) probed once from the site root — by confirming a
+`{__typename}` query returns a GraphQL response. It then checks two
+GraphQL-specific exposures that classic DAST and form-oriented scanners miss:
+**introspection** left enabled (the whole schema is downloadable) and **field
+suggestions** (the "Did you mean …" hints that leak schema names even with
+introspection off). Both go through the same confirm-or-drop replay contract:
+the signal must reproduce and a benign control query must stay quiet. provenstrike
+does **not** send batched/aliased amplification queries — those are
+denial-of-service probes, which it never performs.
 
 ### Out-of-band confirmation (SSRF)
 

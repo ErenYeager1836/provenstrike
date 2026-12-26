@@ -84,6 +84,7 @@ func Default() *Registry {
 		SessionInURL{},
 		ExposedFiles{},
 		DirectoryListing{},
+		GraphQL{},
 	)
 }
 

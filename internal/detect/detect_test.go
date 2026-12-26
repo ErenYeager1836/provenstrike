@@ -3,7 +3,9 @@ package detect_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -69,6 +71,40 @@ func vulnFixture() *httptest.Server {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		fmt.Fprint(w, "{}")
+	})
+	mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
+		// A GraphQL endpoint with introspection AND field suggestions enabled.
+		w.Header().Set("Content-Type", "application/json")
+		var in struct {
+			Query string `json:"query"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &in)
+		switch {
+		case strings.Contains(in.Query, "__schema"):
+			fmt.Fprint(w, `{"data":{"__schema":{"queryType":{"name":"Query"},"mutationType":{"name":"Mutation"}}}}`)
+		case strings.Contains(in.Query, "__typenam}"): // misspelled field
+			fmt.Fprint(w, `{"errors":[{"message":"Cannot query field \"__typenam\" on type \"Query\". Did you mean \"__typename\"?"}]}`)
+		case strings.Contains(in.Query, "__typename"):
+			fmt.Fprint(w, `{"data":{"__typename":"Query"}}`)
+		default:
+			fmt.Fprint(w, `{"errors":[{"message":"bad query"}]}`)
+		}
+	})
+	mux.HandleFunc("/graphql-hardened", func(w http.ResponseWriter, r *http.Request) {
+		// GraphQL with introspection AND suggestions disabled: must NOT be flagged.
+		w.Header().Set("Content-Type", "application/json")
+		var in struct {
+			Query string `json:"query"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &in)
+		if strings.Contains(in.Query, "__typename") && !strings.Contains(in.Query, "__typenam}") && !strings.Contains(in.Query, "__schema") {
+			fmt.Fprint(w, `{"data":{"__typename":"Query"}}`)
+			return
+		}
+		// Introspection and unknown fields are rejected flatly, no suggestion.
+		fmt.Fprint(w, `{"errors":[{"message":"GraphQL introspection is not allowed"}]}`)
 	})
 	mux.HandleFunc("/.env", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "SECRET=abc=123")
