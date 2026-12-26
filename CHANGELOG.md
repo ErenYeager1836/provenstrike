@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Attack-chain correlation** (`internal/correlate`). After verification,
+  provenstrike composes the *confirmed* findings into ordered attack chains —
+  paths where one weakness enables the next and the pair reaches an impact
+  neither carries alone (session hijack from XSS + a script-readable cookie;
+  mass cross-user data access from a session weakness + IDOR/BOLA;
+  credential-store compromise from SQL injection in an authenticated app). Every
+  hop is an independently replayed finding; correlation adds interpretation, not
+  new evidence. The pass is deterministic, so each chain is logged to the
+  tamper-evident ledger (`attack_chain`) and the exploration graph during the
+  run and recomputed identically for the report. Chains surface in the terminal
+  summary, Markdown, HTML, JSON, and SARIF (`properties.attackChains`).
+
 ## [0.3.0] - 2026-12-26
 
 Two new high-impact detectors that reach where LLM/DAST scanners rarely do —

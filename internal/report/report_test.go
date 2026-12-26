@@ -85,3 +85,54 @@ func TestJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip lost data: %+v", back)
 	}
 }
+
+func chainReport() Report {
+	fs := finding.NewSet()
+	fs.Add(finding.Finding{
+		ID: "x1", Type: "reflected-xss", Title: "Reflected XSS via q", Severity: finding.High,
+		Confidence: finding.Confirmed, Asset: "app.test", Location: "https://app.test/search",
+		Param: "q", Summary: "reflected", Evidence: []string{"aaaaaaaaaaaaaaaa"},
+	})
+	fs.Add(finding.Finding{
+		ID: "c1", Type: "insecure-cookie", Title: "Cookie missing HttpOnly/Secure flag", Severity: finding.Low,
+		Confidence: finding.Confirmed, Asset: "app.test", Location: "https://app.test/",
+		Summary: "cookie flags", Evidence: []string{"bbbbbbbbbbbbbbbb"},
+	})
+	p := &scope.Policy{Engagement: scope.Engagement{ID: "E2", AuthorizedBy: "me", Statement: "ok"}, Targets: []string{"https://app.test/"}}
+	return Build("0.1.0", "test", p, "deadbeef", "x.ledger", fs, graph.Snapshot{}, Stats{})
+}
+
+func TestReportSurfacesAttackChains(t *testing.T) {
+	r := chainReport()
+	if len(r.Chains) != 1 {
+		t.Fatalf("expected 1 correlated chain, got %d", len(r.Chains))
+	}
+	if r.Chains[0].Severity != finding.Critical {
+		t.Errorf("chain severity = %s, want critical", r.Chains[0].Severity)
+	}
+
+	var md, html, sarif bytes.Buffer
+	if err := r.Markdown(&md); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "## Attack chains") || !strings.Contains(md.String(), "Session hijack") {
+		t.Error("markdown is missing the attack-chains section")
+	}
+	if err := r.HTML(&html); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html.String(), "Attack chains") || !strings.Contains(html.String(), "chain") {
+		t.Error("html is missing the attack-chains section")
+	}
+	if err := r.SARIF(&sarif); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(sarif.Bytes(), &doc); err != nil {
+		t.Fatalf("SARIF invalid: %v", err)
+	}
+	props := doc["runs"].([]any)[0].(map[string]any)["properties"].(map[string]any)
+	if props["attackChains"] == nil {
+		t.Error("SARIF properties missing attackChains")
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ErenYeager1836/provenstrike/internal/correlate"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
 	"github.com/ErenYeager1836/provenstrike/internal/graph"
 	"github.com/ErenYeager1836/provenstrike/internal/scope"
@@ -28,6 +29,7 @@ type Report struct {
 	LedgerFile string            `json:"ledger_file,omitempty"`
 	Counts     map[string]int    `json:"counts"`
 	Findings   []finding.Finding `json:"findings"`
+	Chains     []correlate.Chain `json:"attack_chains,omitempty"`
 	Graph      graph.Snapshot    `json:"graph"`
 	Stats      Stats             `json:"stats"`
 }
@@ -40,11 +42,12 @@ type Stats struct {
 
 // Build assembles a report.
 func Build(version, goal string, p *scope.Policy, head, ledgerFile string, fs *finding.Set, g graph.Snapshot, st Stats) Report {
+	findings := fs.List()
 	return Report{
 		Tool: "provenstrike", Version: version, Generated: time.Now().UTC().Format(time.RFC3339),
 		Engagement: p.Engagement, Targets: p.Targets, Goal: goal,
 		LedgerHead: head, LedgerFile: ledgerFile,
-		Counts: fs.Counts(), Findings: fs.List(), Graph: g, Stats: st,
+		Counts: fs.Counts(), Findings: findings, Chains: correlate.Correlate(findings), Graph: g, Stats: st,
 	}
 }
 
@@ -73,6 +76,23 @@ func (r Report) Markdown(w io.Writer) error {
 		fmt.Fprintf(b, "| %s | %d |\n", s, r.Counts[s])
 	}
 	fmt.Fprintf(b, "\nRequests sent: %d · refused by scope: %d\n\n", r.Stats.RequestsSent, r.Stats.RequestsRefused)
+
+	if len(r.Chains) > 0 {
+		fmt.Fprintf(b, "## Attack chains\n\n")
+		fmt.Fprintf(b, "Confirmed findings that compose into a larger attack. Every hop below is a finding that was independently reproduced; the chain states the impact they reach together.\n\n")
+		for i, c := range r.Chains {
+			fmt.Fprintf(b, "### C%d. %s\n\n", i+1, c.Title)
+			fmt.Fprintf(b, "- **Severity:** %s · **Host:** %s\n\n", c.Severity, c.Asset)
+			fmt.Fprintf(b, "%s\n\n", c.Rationale)
+			for j, s := range c.Steps {
+				fmt.Fprintf(b, "%d. **%s** (%s, %s) — %s\n", j+1, s.Title, s.Role, s.Type, s.Narrative)
+			}
+			fmt.Fprintf(b, "\n**Impact:** %s\n\n", c.Impact)
+			if len(c.Evidence) > 0 {
+				fmt.Fprintf(b, "**Evidence (ledger entries):** `%s`\n\n", strings.Join(c.Evidence, "`, `"))
+			}
+		}
+	}
 
 	fmt.Fprintf(b, "## Findings\n\n")
 	if len(r.Findings) == 0 {
@@ -182,12 +202,33 @@ func (r Report) SARIF(w io.Writer) error {
 				"rules":          rules,
 			}},
 			"results":    results,
-			"properties": map[string]any{"ledgerHead": r.LedgerHead, "engagement": r.Engagement.ID},
+			"properties": map[string]any{"ledgerHead": r.LedgerHead, "engagement": r.Engagement.ID, "attackChains": sarifChains(r.Chains)},
 		}},
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)
+}
+
+// sarifChains renders correlated chains as a compact, schema-safe list under
+// the run's properties, so code-scanning consumers can surface them too.
+func sarifChains(chains []correlate.Chain) []map[string]any {
+	if len(chains) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(chains))
+	for _, c := range chains {
+		hops := make([]string, 0, len(c.Steps))
+		for _, s := range c.Steps {
+			hops = append(hops, s.Type)
+		}
+		out = append(out, map[string]any{
+			"id": c.ID, "rule": c.Rule, "title": c.Title,
+			"severity": c.Severity.String(), "host": c.Asset,
+			"hops": hops, "impact": c.Impact, "evidence": c.Evidence,
+		})
+	}
+	return out
 }
 
 func secScore(s finding.Severity) string {

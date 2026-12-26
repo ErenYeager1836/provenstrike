@@ -149,6 +149,16 @@ func printText(rep report.Report) {
 	}
 	fmt.Printf("summary: %s\n", strings.Join(parts, " "))
 	fmt.Printf("requests: %d sent, %d refused by scope\n\n", rep.Stats.RequestsSent, rep.Stats.RequestsRefused)
+	if len(rep.Chains) > 0 {
+		fmt.Printf("attack chains (%d): confirmed findings that compose into a larger attack\n", len(rep.Chains))
+		for i, c := range rep.Chains {
+			fmt.Printf("  C%d. [%s] %s  @ %s\n", i+1, strings.ToUpper(c.Severity.String()), c.Title, c.Asset)
+			for _, s := range c.Steps {
+				fmt.Printf("      -> %s (%s)\n", s.Title, s.Role)
+			}
+		}
+		fmt.Println()
+	}
 	if len(rep.Findings) == 0 {
 		fmt.Println("no findings.")
 		return

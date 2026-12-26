@@ -167,6 +167,28 @@ produced it to the asset it is bound to and the ledger entries that prove it.
 
 ---
 
+## Attack-chain correlation (`internal/correlate`)
+
+After the loop ends, the engine composes the confirmed findings into attack
+chains: ordered paths in which one weakness enables another and the pair reaches
+an impact neither carries alone (for example reflected XSS plus a session cookie
+without `HttpOnly` → session theft → account takeover).
+
+The design keeps the central guarantee intact. `Correlate` is a pure,
+deterministic function of the finding set; only findings at `Confirmed`
+confidence are eligible, because a chain is only as sound as its weakest hop and
+every hop must already have survived replay-plus-control. Correlation adds
+interpretation, never a new unproven claim: the impact a chain names is a stated
+consequence of its hops, not a hop presented as proof. Each chain unions the
+ledger hashes of its hops, so it points at exactly the evidence that backs it.
+
+Because the pass is deterministic, the engine logs each chain to the ledger
+(`attack_chain` entries) and the exploration graph during the run, while the
+report recomputes the identical set for rendering — ledger and report always
+agree. The rule set is small on purpose: an unsound chain is worse than none.
+
+---
+
 ## Detectors (`internal/detect`, `internal/authsession`)
 
 Each detector implements a small interface (`Key`, `Severity`, `NeedsParams`,
@@ -282,6 +304,7 @@ property while still delivering the feature.
 | `ledger` | Append-only, hash-chained (optionally HMAC) evidence log. |
 | `attest` | Ed25519-signed, offline-verifiable attestations over a ledger. |
 | `graph` | The asset graph and the exploration graph. |
+| `correlate` | Composes confirmed findings into proven attack chains. |
 | `plan` | Planner interface; deterministic rule planner. |
 | `llm` | Provider-agnostic LLM client that re-ranks the fixed action menu. |
 | `tools` | External-tool adapters and container isolation. |

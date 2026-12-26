@@ -84,6 +84,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Custom detectors** | JSON templates, each held to the replay+control contract | Templates = one-shot matches | Vendor rules |
 | **Authenticated surface** | Logs in, carries the session on every probe, re-auths on drop | Varies | Often cookie-only |
 | **Object-level auth (IDOR/BOLA)** | Two identities; confirms user B reads user A's object, with an unauth control | Rarely / unsound | Rarely |
+| **Attack-chain correlation** | Composes **confirmed** findings into proven attack paths with an escalated impact; every hop is independently replayed | Flat list, or LLM-narrated chains with unproven hops | Flat list |
 
 The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
 but it is never allowed to make provenstrike *wrong about what it found*.
@@ -396,6 +397,40 @@ hosts are refused and logged) and appended to the evidence ledger as a
 `proxy_exchange` — credentials and cookies redacted. HTTPS is intercepted with
 leaf certificates minted on the fly and signed by the local CA. The ledger it
 writes is verified by the same `provenstrike verify`.
+
+## Attack chains
+
+A list of findings undersells the risk: the real impact is often what two of
+them do *together*. After verification, provenstrike correlates the **confirmed**
+findings into attack chains — ordered paths where one weakness enables the next
+and the pair reaches an impact neither carries alone.
+
+The correlation never weakens the core promise. A chain is only ever built from
+findings that were already reproduced with a fresh marker and a passing negative
+control, and only those at `confirmed` confidence are eligible — a chain is only
+as sound as its weakest hop, so every hop must be proven. Correlation adds the
+interpretation ("these proven facts compose into this attack"), not new evidence;
+the impact a chain names is stated as a consequence, never a hop dressed up as
+proof. The pass is deterministic, so the chains written to the tamper-evident
+ledger during the run and the chains shown in the report are identical, and each
+chain points at the union of its hops' ledger entries.
+
+The built-in compositions are deliberately few and all textbook:
+
+- **Session hijack** — reflected XSS on a host whose session cookie is missing
+  `HttpOnly`: injected script reads `document.cookie` and steals the session →
+  account takeover.
+- **Mass cross-user data access** — broken object-level authorization plus a
+  session-handling weakness (fixation, missing logout invalidation, or a session
+  id in the URL): the session weakness yields a foothold, the IDOR turns it into
+  bulk data exposure across accounts.
+- **Credential-store compromise** — SQL injection (classic or through a GraphQL
+  argument) on a host that other confirmed findings show is an authenticated,
+  multi-user application: the injection reaches the credential store behind the
+  login → authenticate as any user.
+
+Chains appear in the terminal summary, the Markdown and HTML reports (as a
+numbered hop path with the realized impact), and the JSON/SARIF output.
 
 ## Reports
 

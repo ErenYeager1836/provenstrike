@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ErenYeager1836/provenstrike/internal/authsession"
+	"github.com/ErenYeager1836/provenstrike/internal/correlate"
 	"github.com/ErenYeager1836/provenstrike/internal/crawl"
 	"github.com/ErenYeager1836/provenstrike/internal/detect"
 	"github.com/ErenYeager1836/provenstrike/internal/finding"
@@ -286,9 +287,32 @@ func (e *Engine) Run(ctx context.Context, goal string) error {
 
 	e.runSessionChecks(ctx)
 	e.runBOLAChecks(ctx, byURL)
+	e.correlateChains()
 
 	e.finish(goal)
 	return nil
+}
+
+// correlateChains composes the confirmed findings into attack chains and
+// records each one in the ledger and the exploration graph, so the chains
+// travel with the same tamper-evident evidence as the findings they rest on.
+// Correlation is deterministic, so the report later recomputes the identical
+// set for display.
+func (e *Engine) correlateChains() {
+	chains := correlate.Correlate(e.findings.List())
+	if len(chains) == 0 {
+		return
+	}
+	e.event("phase", fmt.Sprintf("Correlated %d attack chain(s)", len(chains)), "composing confirmed findings into attack paths")
+	for _, c := range chains {
+		_, _ = e.ledger.Append("attack_chain", c)
+		e.graph.AddStep(graph.Step{
+			Phase: graph.PhaseFinding, Title: "chain: " + c.Title,
+			Detail: c.Severity.String(), AssetID: "host:" + c.Asset,
+			Evidence: c.Evidence, Outcome: "correlated",
+		})
+		e.event("finding", "Attack chain: "+c.Title, fmt.Sprintf("%s @ %s", c.Severity, c.Asset))
+	}
 }
 
 // authenticate logs in once (when the policy carries an auth block) and installs

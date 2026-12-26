@@ -54,6 +54,13 @@ code{background:#0b0e14;border:1px solid var(--line);border-radius:6px;padding:1
 .finding h3{margin:0 0 6px;font-size:18px}.meta{color:var(--muted);font-size:13px;margin-bottom:8px}
 .ledger{font-family:ui-monospace,monospace;font-size:12px;color:var(--acc)}
 .verified{color:#51d88a;font-weight:600}
+.chain{border:1px solid var(--crit);border-left-width:3px;border-radius:10px;padding:16px 18px;margin:16px 0;background:linear-gradient(180deg,rgba(255,77,109,.06),transparent)}
+.chain h3{margin:0 0 4px;font-size:17px}
+.hops{list-style:none;margin:12px 0 0;padding:0;counter-reset:hop}
+.hops li{position:relative;padding:8px 0 8px 34px;border-left:2px solid var(--line);margin-left:10px}
+.hops li::before{counter-increment:hop;content:counter(hop);position:absolute;left:-13px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--crit);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.hops .role{display:inline-block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:6px}
+.impact{margin:12px 0 0;padding:10px 12px;background:rgba(255,77,109,.1);border-radius:8px}
 a{color:var(--low)}
 footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
 </style></head><body><div class="wrap">
@@ -73,6 +80,22 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <div class="count info"><b>{{index .Counts "info"}}</b><span>info</span></div>
 </div>
 <p class="sub">{{.Stats.RequestsSent}} requests sent · {{.Stats.RequestsRefused}} refused by scope</p>
+{{if .Chains}}
+<h2>Attack chains</h2>
+<p class="sub">Confirmed findings that compose into a larger attack. Every hop is a finding reproduced on its own; the chain states the impact they reach together.</p>
+{{range $i, $c := .Chains}}
+<div class="chain">
+<h3><span class="pill crit">{{$c.Severity}}</span> {{$c.Title}}</h3>
+<p style="margin:2px 0" class="sub">host <code>{{$c.Asset}}</code></p>
+<p>{{$c.Rationale}}</p>
+<ol class="hops">
+{{range $c.Steps}}<li><b>{{.Title}}</b> <span class="role">{{.Role}}</span><br><span class="sub">{{.Narrative}}</span></li>{{end}}
+</ol>
+<p class="impact"><b>Impact:</b> {{$c.Impact}}</p>
+{{if $c.Evidence}}<p class="sub"><b>Evidence:</b> {{range $c.Evidence}}<code>{{slice . 0 12}}…</code> {{end}}</p>{{end}}
+</div>
+{{end}}
+{{end}}
 <h2>Findings</h2>
 {{if not .Findings}}<p class="sub">No findings.</p>{{end}}
 {{range $i, $f := .Findings}}
