@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Verified detector templates. `provenstrike scan -templates <dir>` loads
+  declarative JSON detectors (parameter injection) with no Go and no recompile.
+  Unlike a one-shot template, each is turned into the standard replay recipe:
+  the `inject` payload must reproduce the `match` and the benign `control` must
+  not, so a template finding is confirmed-or-dropped. `{{marker}}`/`{{base}}`
+  placeholders; example templates in `templates/`.
 - GraphQL support: endpoint discovery (at the target or the usual paths probed
   once from the site root) plus two GraphQL-specific detectors — introspection
   enabled and field-suggestion schema disclosure — each replay-verified with a

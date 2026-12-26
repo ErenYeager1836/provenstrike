@@ -80,6 +80,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **Tool isolation** | External tools in ephemeral hardened containers (ARTEX-style) | Varies | N/A |
 | **Headless / SPA** | Static JS discovery + optional real-browser CDP pass | Varies | Often none |
 | **GraphQL** | Endpoint discovery + introspection & suggestion checks, replay-verified | Rarely | Rarely |
+| **Custom detectors** | JSON templates, each held to the replay+control contract | Templates = one-shot matches | Vendor rules |
 
 The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
 but it is never allowed to make provenstrike *wrong about what it found*.
@@ -263,6 +264,34 @@ provenstrike scan -policy policy.json -tools -isolate -network host   # localhos
 Each container runs with `--read-only --cap-drop ALL --security-opt
 no-new-privileges --user 10001 --pids-limit 256 --memory 512m --cpus 1` and no
 host mounts. The host is scope-checked **before** any container is started.
+
+### Extend with templates — new detectors, no Go, still verified
+
+Add a detector by dropping a JSON file in a directory — no recompile:
+
+```bash
+provenstrike scan -policy policy.json -templates ./templates
+```
+
+```json
+{
+  "id": "sql-error",
+  "severity": "critical",
+  "cwe": "CWE-89",
+  "inject": "{{base}}'",
+  "match": { "body_contains_any": ["sqlite_error", "you have an error in your sql syntax"] },
+  "control": "{{base}}"
+}
+```
+
+The crucial difference from a Nuclei-style template: a provenstrike template is
+**not a one-shot match**. The engine turns it into the same replay recipe every
+built-in uses — the `inject` payload must reproduce the `match`, and the benign
+`control` value must **not** — so a template finding is confirmed-or-dropped,
+never a raw signature hit. `{{marker}}` (a fresh per-probe token) makes
+reflection checks specific; a template without a `control` can only reach
+`firm`. Templates run through the scoped client and the ledger like everything
+else. Format and examples: [templates/README.md](templates/README.md).
 
 ## Use it in CI — the GitHub Action
 

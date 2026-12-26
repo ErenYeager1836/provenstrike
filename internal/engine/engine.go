@@ -101,6 +101,9 @@ type Options struct {
 	// browser binary that is searched for on PATH.
 	Headless   bool
 	ChromePath string
+	// ExtraDetectors are appended to the registry (for example, detectors loaded
+	// from declarative templates).
+	ExtraDetectors []detect.Detector
 }
 
 // New builds an engine.
@@ -111,6 +114,9 @@ func New(p *scope.Policy, c *probe.Client, l *ledger.Ledger, g *graph.Graph, o O
 	if o.OOB != nil {
 		// Register the SSRF detector that calls back to the collaborator sink.
 		o.Detectors = detect.NewRegistry(append(o.Detectors.All(), detect.SSRF{Sink: o.OOB})...)
+	}
+	if len(o.ExtraDetectors) > 0 {
+		o.Detectors = detect.NewRegistry(append(o.Detectors.All(), o.ExtraDetectors...)...)
 	}
 	if o.Planner == nil {
 		o.Planner = plan.Rule{}

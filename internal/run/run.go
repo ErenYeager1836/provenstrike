@@ -39,6 +39,7 @@ type Config struct {
 	NoOOB       bool   // disable the out-of-band collaborator (SSRF confirmation)
 	Headless    bool   // discover endpoints via a real headless browser (CDP)
 	ChromePath  string // override the Chrome/Chromium binary for headless discovery
+	TemplateDir string // load declarative detector templates from this directory
 	OnEvent     func(engine.Event)
 }
 
@@ -95,17 +96,26 @@ func Prepare(cfg Config) (*Run, error) {
 	if !cfg.NoOOB {
 		sink = oob.New()
 	}
+	var extra []detect.Detector
+	if cfg.TemplateDir != "" {
+		extra, err = detect.LoadTemplates(cfg.TemplateDir)
+		if err != nil {
+			led.Close()
+			return nil, err
+		}
+	}
 	eng := engine.New(p, client, led, g, engine.Options{
-		Detectors:  detect.Default(),
-		Adapters:   adapters,
-		Runner:     runner,
-		Planner:    planner,
-		Approver:   approver,
-		MaxRounds:  cfg.MaxRounds,
-		OOB:        sink,
-		Headless:   cfg.Headless,
-		ChromePath: cfg.ChromePath,
-		OnEvent:    cfg.OnEvent,
+		Detectors:      detect.Default(),
+		Adapters:       adapters,
+		Runner:         runner,
+		Planner:        planner,
+		Approver:       approver,
+		MaxRounds:      cfg.MaxRounds,
+		OOB:            sink,
+		Headless:       cfg.Headless,
+		ChromePath:     cfg.ChromePath,
+		ExtraDetectors: extra,
+		OnEvent:        cfg.OnEvent,
 	})
 	return &Run{Policy: p, Engine: eng, Graph: g, Ledger: led, client: client, cfg: cfg}, nil
 }

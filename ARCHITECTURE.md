@@ -172,6 +172,13 @@ endpoint (at the target or the usual paths from the site root) and checks
 introspection and field-suggestion disclosure, each replay-verified with a
 benign control; it performs no batching/aliasing amplification (DoS) probes.
 
+**Templates** (`LoadTemplates`) let a detector be added as a JSON file with no
+Go. A template describes a parameter injection, a response matcher and a benign
+control; `ParseTemplate` validates it and adapts it to the `Detector` interface,
+building the same replay recipe the built-ins use. A template with no control
+can only reach `firm` — it is never promoted to `confirmed` without a passing
+control. Templates are appended to the registry via `engine.Options.ExtraDetectors`.
+
 **Stateful session checks** (`internal/authsession`) don't fit the per-endpoint
 model, so they live apart and run only when the policy carries an opt-in `auth`
 block. They log in through the scoped client (which keeps no cookie jar and does

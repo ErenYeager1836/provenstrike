@@ -1,0 +1,13 @@
+{
+  "id": "reflected-marker",
+  "name": "Reflected input (unencoded)",
+  "severity": "high",
+  "cwe": "CWE-79",
+  "owasp": "A03:2021",
+  "summary": "A unique marker injected into the parameter was reflected into the response without HTML-encoding, so an attacker-controlled value reaches the page verbatim.",
+  "remediation": "Context-encode all user input on output; prefer a templating engine that auto-escapes.",
+  "references": ["https://owasp.org/www-community/attacks/xss/"],
+  "inject": "pstx<x>{{marker}}</x>",
+  "match": { "body_contains_any": ["<x>{{marker}}</x>"] },
+  "control": "{{base}}"
+}

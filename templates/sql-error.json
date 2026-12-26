@@ -1,0 +1,21 @@
+{
+  "id": "sql-error",
+  "name": "Error-based SQL injection (template)",
+  "severity": "critical",
+  "cwe": "CWE-89",
+  "owasp": "A03:2021",
+  "summary": "Appending a single quote to the parameter produced a database error, indicating the value is concatenated into a SQL statement. A balanced value (control) does not error.",
+  "remediation": "Use parameterised queries / prepared statements; never build SQL by string concatenation.",
+  "references": ["https://owasp.org/www-community/attacks/SQL_Injection"],
+  "inject": "{{base}}'",
+  "match": {
+    "body_contains_any": [
+      "you have an error in your sql syntax",
+      "unclosed quotation mark",
+      "sqlite_error",
+      "sequelizedatabaseerror",
+      "syntax error at or near"
+    ]
+  },
+  "control": "{{base}}"
+}
