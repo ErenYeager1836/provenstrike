@@ -253,7 +253,7 @@ func (c *Client) Do(ctx context.Context, req Request, purpose string) (*Exchange
 	// Authenticated-scan session headers, carried on every probe EXCEPT the
 	// stateful session checks, which manage their own cookies and rely on
 	// unauthenticated controls (a global cookie would make those unsound).
-	if !strings.HasPrefix(purpose, "authsession:") {
+	if !strings.HasPrefix(purpose, "authsession:") && !strings.HasPrefix(purpose, "bola:") {
 		for k, v := range c.sessionHeaders() {
 			hr.Header.Set(k, v)
 		}

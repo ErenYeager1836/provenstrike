@@ -190,8 +190,9 @@ logs in before the crawl (`authsession.Login`) and installs the session cookie
 on the client via `SetSessionHeaders`, so the crawl and every detector reach the
 authenticated surface. It re-checks the session at each round and re-logs-in if
 it dropped. The session is carried on every probe *except* those whose purpose
-is prefixed `authsession:` — the stateful checks below, which must control their
-own cookies. Login failure is non-fatal: the scan proceeds unauthenticated.
+is prefixed `authsession:` or `bola:` — the stateful checks below, which must
+control their own cookies. Login failure is non-fatal: the scan proceeds
+unauthenticated.
 
 **Stateful session checks** (`internal/authsession`) don't fit the per-endpoint
 model, so they live apart and run only when the policy carries an opt-in `auth`
@@ -201,6 +202,18 @@ not auto-follow redirects, so cookie state is fully controlled) and test
 invalidation** (a pre-logout cookie still authenticates). Each confirms only
 when the flaw reproduces twice *and* a control holds — a random id must not
 authenticate; an unauthenticated request must not satisfy the auth signal.
+
+**Object-level authorization (IDOR/BOLA)** (`authsession.CheckBOLA`) runs when the
+policy adds a second identity, `auth2`. The engine crawls authenticated as A,
+collects the discovered object URLs that carry an id-like parameter
+(`collectBOLATargets`), and for each asks whether identity B can read A's object.
+The proof is three requests per object: A fetches its own object (must be
+object-specific — its body echoes the id), an unauthenticated control (if it
+returns the object, the resource is public, so nothing is reported), and B
+fetching A's object. It confirms (CWE-639) only when B receives A's exact body,
+twice, while the unauthenticated request does not. These requests use the `bola:`
+purpose, so the global session is never injected and every cookie is explicit.
+The check is bounded to 40 objects and issues read-only `GET`s.
 
 ### Adding a detector
 
@@ -257,7 +270,7 @@ property while still delivering the feature.
 | `probe` | Scoped, rate-limited, recording HTTP client; the `ScopedDialer` chokepoint. |
 | `crawl` | Breadth-first, scope-bound crawl; SPA/JS endpoint discovery. |
 | `detect` | The detectors and their reproduction recipes (incl. GraphQL). |
-| `authsession` | Stateful session-fixation / logout-invalidation checks. |
+| `authsession` | Stateful session-fixation / logout-invalidation checks, and the two-identity IDOR/BOLA check. |
 | `verify` | The replay verifier (marker + control). |
 | `oob` | Out-of-band collaborator sink for SSRF confirmation. |
 | `finding` | Finding / Candidate / Recipe / Severity / Confidence types. |

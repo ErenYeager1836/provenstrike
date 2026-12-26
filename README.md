@@ -82,6 +82,7 @@ append-only, hash-chained **evidence ledger** that anyone can verify later.
 | **GraphQL** | Endpoint discovery + introspection & suggestion checks, replay-verified | Rarely | Rarely |
 | **Custom detectors** | JSON templates, each held to the replay+control contract | Templates = one-shot matches | Vendor rules |
 | **Authenticated surface** | Logs in, carries the session on every probe, re-auths on drop | Varies | Often cookie-only |
+| **Object-level auth (IDOR/BOLA)** | Two identities; confirms user B reads user A's object, with an unauth control | Rarely / unsound | Rarely |
 
 The throughline: an LLM makes provenstrike *faster at choosing what to look at*,
 but it is never allowed to make provenstrike *wrong about what it found*.
@@ -202,6 +203,7 @@ dependency. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | Directory listing | low | index signature |
 | GraphQL introspection enabled | medium | schema returned on replay; plain data query (control) does not |
 | GraphQL field suggestions | low | "Did you mean …" on a misspelled field; a valid field (control) does not |
+| Broken object-level auth (IDOR/BOLA) | high | with two identities, user B receives user A's exact object twice; the same request unauthenticated does not (so it is access-controlled but not owner-scoped) |
 
 ### GraphQL
 
@@ -259,6 +261,38 @@ banner.
 `authed_sig` is any string the protected page shows only when logged in. All
 `auth` URLs must be in scope. Omit the block (the default) to skip these checks.
 See [examples/policy.auth.example.json](examples/policy.auth.example.json).
+
+### Object-level authorization (IDOR / BOLA) with two identities
+
+Broken object-level authorization is the #1 entry on the OWASP API Security Top
+10, and it cannot be judged from a single session: you have to prove that *one
+user can read another user's object*. Add a **second identity** as `auth2` and
+provenstrike does exactly that. It crawls authenticated as identity A, collects
+the object URLs A legitimately accessed (those carrying an id-like parameter),
+then for each one runs a three-request proof:
+
+1. **A fetches its own object** — it must be object-specific (the body echoes the
+   id), not a shared dashboard.
+2. **Control: unauthenticated** — the same request with no session. If it returns
+   A's object, the resource is simply public, so nothing is reported.
+3. **B fetches A's object** — a *different* authenticated user makes the same
+   request. If B gets A's object back, byte for byte, and it reproduces, that is
+   a confirmed IDOR/BOLA (CWE-639): the object is access-controlled but ownership
+   is never enforced.
+
+A properly scoped endpoint (where B gets a 403 or its own object instead) is a
+true negative and stays silent — the control-first contract makes that automatic.
+
+```json
+"auth":  { "login_url": "…/login", "fields": { "user": "alice", "password": "…" },
+           "authed_url": "…/me", "authed_sig": "logged-in", "session_cookie": "sid" },
+"auth2": { "login_url": "…/login", "fields": { "user": "bob",   "password": "…" },
+           "authed_url": "…/me", "authed_sig": "logged-in", "session_cookie": "sid" }
+```
+
+`auth2` requires `auth`, runs read-only `GET`s on object URLs the crawl already
+found, and is bounded (at most 40 objects). Omit it to skip the cross-identity
+check. See [examples/policy.bola.example.json](examples/policy.bola.example.json).
 
 External tool adapters (optional, `-tools`): **nmap** (service scan), **httpx**
 (fingerprint), **nuclei** (templates, medium+). A tool that isn't installed is

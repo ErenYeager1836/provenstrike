@@ -95,6 +95,129 @@ func Authed(ctx context.Context, c *probe.Client, a *scope.Auth, cookie string) 
 	return ok, err
 }
 
+// --- broken object-level authorization (IDOR / BOLA) ---
+
+// BOLATarget is an object reference discovered while crawling as the first
+// identity: a URL and the id value that makes it object-specific.
+type BOLATarget struct {
+	URL string
+	ID  string
+}
+
+// CheckBOLA tests broken object-level authorization across two identities. It
+// logs in as A and B, then for each object URL that A can fetch it checks
+// whether B — a different user — can retrieve A's exact object. The control is
+// an unauthenticated request: if that returns the same body the object is
+// public, not access-controlled, so nothing is reported. A finding is Confirmed
+// only when A's object is object-specific (its body echoes the id), is NOT
+// reachable unauthenticated, and is returned byte-for-byte to B, reproduced.
+//
+// All requests use the "bola:" purpose so the engine's global session is not
+// injected — this check drives every cookie explicitly.
+func CheckBOLA(ctx context.Context, c *probe.Client, a, b *scope.Auth, targets []BOLATarget) ([]finding.Finding, error) {
+	if a == nil || b == nil || len(targets) == 0 {
+		return nil, nil
+	}
+	ckA, okA, err := Login(ctx, c, a)
+	if err != nil || !okA || ckA == "" {
+		return nil, err
+	}
+	ckB, okB, err := Login(ctx, c, b)
+	if err != nil || !okB || ckB == "" {
+		return nil, err
+	}
+	if ckA == ckB {
+		return nil, nil // same session: not two distinct identities
+	}
+
+	var out []finding.Finding
+	seen := map[string]bool{}
+	for _, t := range targets {
+		if t.URL == "" || seen[t.URL] {
+			continue
+		}
+		seen[t.URL] = true
+		f, err := bolaOne(ctx, c, t, ckA, ckB)
+		if err != nil {
+			return out, err
+		}
+		if f != nil {
+			out = append(out, *f)
+		}
+	}
+	return out, nil
+}
+
+func bolaOne(ctx context.Context, c *probe.Client, t BOLATarget, ckA, ckB string) (*finding.Finding, error) {
+	get := func(url, cookie, purpose string) (int, string, string, error) {
+		ex, err := c.Do(ctx, probe.Request{Method: "GET", URL: url, Headers: hdr(cookie, "")}, purpose)
+		if err != nil {
+			return 0, "", "", err
+		}
+		return ex.Response.Status, ex.Response.Body, ex.ID, nil
+	}
+
+	// A fetches its own object. It must be object-specific: a non-trivial body
+	// that echoes the id, not a shared dashboard the same for everyone.
+	stA, bodyA, exA, err := get(t.URL, ckA, "bola:owner")
+	if err != nil {
+		return nil, err
+	}
+	normA := normBody(bodyA)
+	if stA != http.StatusOK || len(normA) < 24 || t.ID == "" || !strings.Contains(bodyA, t.ID) {
+		return nil, nil
+	}
+
+	// Control: unauthenticated. If it returns A's object, the resource is public
+	// — not an access-control failure — so this is not a finding.
+	stU, bodyU, exU, err := get(t.URL, "", "bola:control-unauth")
+	if err != nil {
+		return nil, err
+	}
+	if stU == http.StatusOK && normBody(bodyU) == normA {
+		return nil, nil
+	}
+
+	// B — a different authenticated user — fetches A's object. BOLA if B gets
+	// A's exact object back. Reproduce once to meet the replay bar.
+	cross := func() (bool, string, error) {
+		st, body, ex, err := get(t.URL, ckB, "bola:cross")
+		if err != nil {
+			return false, "", err
+		}
+		return st == http.StatusOK && normBody(body) == normA, ex, nil
+	}
+	first, exB1, err := cross()
+	if err != nil || !first {
+		return nil, err
+	}
+	second, exB2, err := cross()
+	if err != nil || !second {
+		return nil, err
+	}
+
+	cand := finding.Candidate{
+		Type: "idor-bola", Title: "Broken object-level authorization (IDOR): another user's object is accessible",
+		Severity: finding.High, CWE: "CWE-639", OWASP: "A01:2021",
+		Asset: hostOf(t.URL), Location: t.URL,
+		Summary:     "An object owned by one authenticated user is returned, byte for byte, to a different authenticated user who makes the same request. The object is access-controlled (an unauthenticated request does not get it), yet ownership is not enforced — any logged-in user can read another user's object by its identifier.",
+		Remediation: "Enforce object-level authorization on every request: check that the authenticated principal owns, or is explicitly granted access to, the object named by the identifier. Do not rely on the identifier being unguessable.",
+		References:  []string{"https://cwe.mitre.org/data/definitions/639.html", "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},
+		Evidence:    dedup([]string{exA, exU, exB1, exB2}),
+	}
+	ver := &finding.Verification{
+		Method: "cross-identity-replay",
+		Note:   "identity B received identity A's exact object (same body) twice; the same request without a session did not, so the object is access-controlled but not owner-scoped",
+		At:     time.Now().UTC().Format(time.RFC3339),
+	}
+	f := cand.Finalize(finding.Confirmed, ver)
+	return &f, nil
+}
+
+func normBody(s string) string {
+	return strings.TrimSpace(s)
+}
+
 // --- session fixation ---
 
 func checkFixation(ctx context.Context, c *probe.Client, a *scope.Auth) (*finding.Finding, error) {

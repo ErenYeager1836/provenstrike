@@ -60,6 +60,7 @@ type Policy struct {
 	MaxDepth        int               `json:"max_depth"`
 	Headers         map[string]string `json:"headers"`
 	Auth            *Auth             `json:"auth,omitempty"`
+	Auth2           *Auth             `json:"auth2,omitempty"` // second identity, enables the IDOR/BOLA check
 
 	allowNets []netip.Prefix
 	denyNets  []netip.Prefix
@@ -172,17 +173,20 @@ func (p *Policy) compile(now time.Time) error {
 			problems = append(problems, fmt.Sprintf("target %q is outside its own scope: %v", t, err))
 		}
 	}
-	if a := p.Auth; a != nil {
+	for name, a := range map[string]*Auth{"auth": p.Auth, "auth2": p.Auth2} {
+		if a == nil {
+			continue
+		}
 		if strings.TrimSpace(a.LoginURL) == "" {
-			problems = append(problems, "auth.login_url is required when auth is set")
+			problems = append(problems, name+".login_url is required when "+name+" is set")
 		}
 		if len(a.Fields) == 0 {
-			problems = append(problems, "auth.fields is required when auth is set (the credentials to submit)")
+			problems = append(problems, name+".fields is required when "+name+" is set (the credentials to submit)")
 		}
 		if strings.TrimSpace(a.AuthedURL) == "" || strings.TrimSpace(a.AuthedSig) == "" {
-			problems = append(problems, "auth.authed_url and auth.authed_sig are required: they prove whether a session is authenticated")
+			problems = append(problems, name+".authed_url and "+name+".authed_sig are required: they prove whether a session is authenticated")
 		}
-		for label, raw := range map[string]string{"auth.login_url": a.LoginURL, "auth.authed_url": a.AuthedURL, "auth.login_page_url": a.LoginPageURL, "auth.logout_url": a.LogoutURL} {
+		for label, raw := range map[string]string{name + ".login_url": a.LoginURL, name + ".authed_url": a.AuthedURL, name + ".login_page_url": a.LoginPageURL, name + ".logout_url": a.LogoutURL} {
 			if raw == "" {
 				continue
 			}
@@ -192,6 +196,9 @@ func (p *Policy) compile(now time.Time) error {
 				problems = append(problems, fmt.Sprintf("%s is outside scope: %v", label, err))
 			}
 		}
+	}
+	if p.Auth2 != nil && p.Auth == nil {
+		problems = append(problems, "auth2 (second identity for the IDOR/BOLA check) requires auth to be set as the first identity")
 	}
 	if len(problems) > 0 {
 		return errors.New("scope: " + strings.Join(problems, "; "))

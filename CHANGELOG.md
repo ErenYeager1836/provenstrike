@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Broken object-level authorization (IDOR/BOLA) detector.** A new optional
+  second identity (`auth2`) enables a two-identity, cross-session access-control
+  test: provenstrike crawls as user A, collects the object URLs A accessed, and
+  confirms (CWE-639, OWASP API #1) only when user B receives A's exact object
+  twice while an unauthenticated control does not. Properly scoped endpoints stay
+  silent. Bounded to 40 objects, read-only GETs, cookies driven explicitly via
+  the `bola:` probe purpose.
+
 ## [0.2.1] - 2026-12-26
 
 Showcase and validation for the v0.2.0 features — no behaviour changes to the

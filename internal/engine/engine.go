@@ -7,6 +7,9 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -282,6 +285,7 @@ func (e *Engine) Run(ctx context.Context, goal string) error {
 	}
 
 	e.runSessionChecks(ctx)
+	e.runBOLAChecks(ctx, byURL)
 
 	e.finish(goal)
 	return nil
@@ -328,6 +332,122 @@ func (e *Engine) ensureSession(ctx context.Context) {
 	e.client.SetSessionHeaders(map[string]string{"Cookie": ck})
 	e.event("note", "Authenticated scan: re-authenticated", "session had dropped")
 	_, _ = e.ledger.Append("auth_relogin", map[string]any{"login_url": e.policy.Auth.LoginURL})
+}
+
+// maxBOLATargets bounds how many object URLs the cross-identity check probes
+// (each costs a handful of requests).
+const maxBOLATargets = 40
+
+// runBOLAChecks runs the two-identity IDOR/BOLA check when the policy carries a
+// second identity (auth2). It collects the object URLs that A discovered while
+// crawling authenticated, then asks whether B can reach A's objects.
+func (e *Engine) runBOLAChecks(ctx context.Context, byURL map[string]detect.Target) {
+	if e.policy.Auth == nil || e.policy.Auth2 == nil {
+		return
+	}
+	targets := collectBOLATargets(byURL)
+	if len(targets) == 0 {
+		return
+	}
+	if len(targets) > maxBOLATargets {
+		targets = targets[:maxBOLATargets]
+	}
+	e.event("phase", "Testing object-level authorization", fmt.Sprintf("two identities, %d object URLs", len(targets)))
+	fs, err := authsession.CheckBOLA(ctx, e.client, e.policy.Auth, e.policy.Auth2, targets)
+	if err != nil {
+		e.event("note", "IDOR/BOLA check stopped", err.Error())
+		return
+	}
+	for _, f := range fs {
+		e.findings.Add(f)
+		e.graph.AddStep(graph.Step{Phase: graph.PhaseFinding, Title: f.Title, Detail: f.Severity.String(), AssetID: "endpoint:" + f.Location, Evidence: f.Evidence, Outcome: "confirmed"})
+		_, _ = e.ledger.Append("finding", f)
+		e.event("finding", f.Title, fmt.Sprintf("%s (%s) @ %s", f.Severity, f.Confidence, f.Location))
+	}
+}
+
+// collectBOLATargets picks, from the discovered endpoints, URLs that carry an
+// object identifier in a query parameter — those are the candidates for a
+// cross-identity access-control test. The crawler keeps the query in Params and
+// strips it from URL, so the object URL is rebuilt here. The returned id value
+// is what makes the object specific, used to confirm the response is object
+// content.
+func collectBOLATargets(byURL map[string]detect.Target) []authsession.BOLATarget {
+	var out []authsession.BOLATarget
+	for _, t := range byURL {
+		if len(t.Params) == 0 {
+			continue
+		}
+		idVal := ""
+		keys := make([]string, 0, len(t.Params))
+		for k := range t.Params {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys) // deterministic id pick
+		for _, k := range keys {
+			if idLikeParam(k, t.Params[k]) {
+				idVal = t.Params[k]
+				break
+			}
+		}
+		if idVal == "" {
+			continue
+		}
+		q := url.Values{}
+		for k, v := range t.Params {
+			q.Set(k, v)
+		}
+		out = append(out, authsession.BOLATarget{URL: t.URL + "?" + q.Encode(), ID: idVal})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].URL < out[j].URL })
+	return out
+}
+
+// idLikeParam reports whether a query parameter looks like an object reference:
+// either its name is an id-ish name, or its value is a bare integer or a UUID.
+func idLikeParam(name, value string) bool {
+	n := strings.ToLower(name)
+	switch n {
+	case "id", "uid", "uuid", "guid", "user", "userid", "user_id", "account",
+		"account_id", "accountid", "order", "order_id", "orderid", "invoice",
+		"invoice_id", "doc", "docid", "doc_id", "document", "file", "fileid",
+		"file_id", "object", "object_id", "objectid", "record", "ref", "pid",
+		"item", "item_id", "itemid", "cart", "cart_id", "msg", "message_id":
+		if value != "" {
+			return true
+		}
+	}
+	return isIntID(value) || isUUID(value)
+}
+
+func isIntID(s string) bool {
+	if s == "" || len(s) > 18 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if r != '-' {
+				return false
+			}
+			continue
+		}
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 // runSessionChecks runs the stateful auth/session checks when the policy carries
