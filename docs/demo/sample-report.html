@@ -34,11 +34,11 @@ a{color:var(--low)}
 footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
 </style></head><body><div class="wrap">
 <h1>provenstrike report</h1>
-<p class="sub">Engagement <b>DEMO-ACME</b> · authorised by provenstrike maintainers (local demo fixture) · 2026-12-28T06:18:35Z</p>
+<p class="sub">Engagement <b>DEMO-ACME</b> · authorised by provenstrike maintainers (local demo fixture) · 2026-12-28T07:52:34Z</p>
 <div class="card">
 <p style="margin:0 0 10px">Authorised scan of the bundled, deliberately vulnerable demo application running on loopback. For showcase use only.</p>
 <p style="margin:0" class="sub">Targets: <code>http://127.0.0.1:9095/</code> </p>
-<p style="margin:10px 0 0">Evidence ledger head: <span class="ledger">0b950795b85c42d04ac1e37e255554565c4ed4e7c0506a1a9b81253b205d506d</span></p>
+<p style="margin:10px 0 0">Evidence ledger head: <span class="ledger">b879474acf90d0deb2dd5842e2d9e8d28a792971d54f7985e569310690c84c46</span></p>
 <p style="margin:4px 0 0" class="sub">Run <code>provenstrike verify</code> against the ledger; a matching head proves no entry was altered.</p>
 </div>
 <div class="exec exec-chain">
@@ -65,7 +65,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Reflected XSS via q</b> <span class="role">entry</span><br><span class="sub">Runs attacker-controlled script in a victim&#39;s browser within this origin.</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">escalation</span><br><span class="sub">Leaves the session cookie readable from script (no HttpOnly), so it can be stolen.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> An attacker can fully impersonate a logged-in victim — account takeover — without ever knowing their password.</p>
-<p class="sub"><b>Evidence:</b> <code>1128397b3d22…</code> <code>6c74bb8774e2…</code> <code>71ee7a6bc321…</code> <code>84e7b165de2c…</code> <code>a59636c784a9…</code> <code>c64a4759e1ac…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>2cabbb41ab67…</code> <code>4c0471f6f63b…</code> <code>64b0a31bc9ce…</code> <code>8dfa11ae92ce…</code> <code>9475906988bb…</code> <code>ca5d269fb21e…</code> </p>
 </div>
 
 <div class="chain">
@@ -76,7 +76,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Error-based SQL injection via id</b> <span class="role">entry</span><br><span class="sub">Runs attacker-controlled SQL against the application&#39;s database.</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">amplifier</span><br><span class="sub">Confirms this host runs an authenticated, multi-user session.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> An attacker can read the credential and session store behind the login and authenticate as any user, bypassing authentication entirely.</p>
-<p class="sub"><b>Evidence:</b> <code>6c74bb8774e2…</code> <code>a59636c784a9…</code> <code>b9664341bb27…</code> <code>c64a4759e1ac…</code> <code>cd1b917f892e…</code> <code>e4f587e0bd3a…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4c0471f6f63b…</code> <code>64b0a31bc9ce…</code> <code>812bf7978c85…</code> <code>ca5d269fb21e…</code> <code>dd29393d6e55…</code> <code>dd79e7eeaa8f…</code> </p>
 </div>
 
 <div class="chain">
@@ -87,7 +87,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Server-side template injection via name</b> <span class="role">entry</span><br><span class="sub">Evaluates attacker-supplied server-side template expressions, the foothold for server-side code execution.</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">amplifier</span><br><span class="sub">Confirms this host runs an authenticated, multi-user session.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> Server-side template injection is escalated to arbitrary code execution, giving an attacker full control of the application server and all the data it holds.</p>
-<p class="sub"><b>Evidence:</b> <code>6c74bb8774e2…</code> <code>a59636c784a9…</code> <code>c64a4759e1ac…</code> <code>d96e6b9bbfa9…</code> <code>ec8314dda8dd…</code> <code>eecd44a2a390…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>3cdd940d1f1b…</code> <code>4c0471f6f63b…</code> <code>64b0a31bc9ce…</code> <code>a194ee7072f7…</code> <code>ca5d269fb21e…</code> <code>e03f96dd9c97…</code> </p>
 </div>
 
 <div class="chain">
@@ -98,7 +98,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Secret material exposed in response</b> <span class="role">entry</span><br><span class="sub">Discloses secret material (configuration, source, keys, or dotfiles).</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">amplifier</span><br><span class="sub">Confirms this host runs an authenticated, multi-user session.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> Secrets disclosed from this authenticated application are likely to include database or session credentials, enabling direct compromise.</p>
-<p class="sub"><b>Evidence:</b> <code>6c74bb8774e2…</code> <code>7edb11c20a66…</code> <code>8c7ef65dce56…</code> <code>a59636c784a9…</code> <code>ae23d984b81a…</code> <code>c64a4759e1ac…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4c0471f6f63b…</code> <code>64b0a31bc9ce…</code> <code>907789ca9f8d…</code> <code>ca5d269fb21e…</code> <code>d16a52a53e11…</code> <code>e0e48a931476…</code> </p>
 </div>
 
 <div class="chain">
@@ -109,7 +109,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Open redirect via next</b> <span class="role">entry</span><br><span class="sub">Redirects users from a trusted URL to an attacker-chosen destination.</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">amplifier</span><br><span class="sub">Confirms this host runs an authenticated, multi-user session.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> The application&#39;s own domain redirects victims to attacker infrastructure, lending its credibility to credential or OAuth-token phishing against its users.</p>
-<p class="sub"><b>Evidence:</b> <code>3bca7097a3ff…</code> <code>6c74bb8774e2…</code> <code>a59636c784a9…</code> <code>c62acdda2f8f…</code> <code>c64a4759e1ac…</code> <code>edd7c0a78d23…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>173f1c47ecea…</code> <code>4c0471f6f63b…</code> <code>64b0a31bc9ce…</code> <code>ca5d269fb21e…</code> <code>e24806b4997f…</code> <code>e8723913b567…</code> </p>
 </div>
 
 <div class="chain">
@@ -120,7 +120,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Permissive CORS policy</b> <span class="role">entry</span><br><span class="sub">Lets a malicious website read this origin&#39;s authenticated responses — the CORS policy reflects an arbitrary origin and allows credentials.</span></li><li><b>Cookie missing HttpOnly/SameSite flag</b> <span class="role">amplifier</span><br><span class="sub">Confirms this host runs an authenticated, multi-user session.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> A malicious website can read this application&#39;s authenticated responses in a logged-in victim&#39;s browser, exfiltrating their private data across origins.</p>
-<p class="sub"><b>Evidence:</b> <code>6c74bb8774e2…</code> <code>70a723915765…</code> <code>a59636c784a9…</code> <code>b55037000198…</code> <code>c64a4759e1ac…</code> <code>d940327284c9…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4686fe6ea45d…</code> <code>4c0471f6f63b…</code> <code>5382ab82488f…</code> <code>64b0a31bc9ce…</code> <code>ca5d269fb21e…</code> <code>f26b6adbe7f7…</code> </p>
 </div>
 
 <div class="chain">
@@ -131,7 +131,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <li><b>Server-side request forgery via url</b> <span class="role">entry</span><br><span class="sub">Makes the server issue attacker-controlled outbound requests.</span></li><li><b>Open redirect via next</b> <span class="role">escalation</span><br><span class="sub">Redirects users from a trusted URL to an attacker-chosen destination.</span></li>
 </ol>
 <p class="impact"><b>Impact:</b> The open redirect defeats the SSRF destination filter, so the server can be driven to reach internal-only services and cloud metadata endpoints.</p>
-<p class="sub"><b>Evidence:</b> <code>3bca7097a3ff…</code> <code>4c99df5c2194…</code> <code>61c753c9c9b9…</code> <code>c62acdda2f8f…</code> <code>edd7c0a78d23…</code> <code>f096545dda55…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>173f1c47ecea…</code> <code>861fa84d3fc9…</code> <code>93bd5a45d9bb…</code> <code>a9e82edbcf76…</code> <code>e24806b4997f…</code> <code>e8723913b567…</code> </p>
 </div>
 
 
@@ -149,7 +149,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>A .env file is web-accessible and commonly contains secrets and credentials.</p>
 <p class="sub"><b>Verification:</b> static-content-match — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Block access to dotfiles, backups and VCS metadata at the web server; remove the file from the web root.</p>
-<p class="sub"><b>Evidence:</b> <code>fa9305618f90…</code> <code>f547204652ea…</code> <code>ee9ff767ce0e…</code> <code>f3fc29cca707…</code> <code>1f4ad106976b…</code> <code>1846b62d5d96…</code> <code>b914814dc67a…</code> <code>b3273acc84c9…</code> <code>f2cb0fd819a7…</code> <code>49c0186bf1ff…</code> <code>27238a5fae58…</code> <code>d00f2a781c48…</code> <code>390c1b915e96…</code> <code>d1f25b83736c…</code> <code>a92a5712291b…</code> <code>c783b7c2bf77…</code> <code>1f08d075edd1…</code> <code>52cf43df76ec…</code> <code>bd0eba20ca53…</code> <code>bf8b9934e406…</code> <code>0febd5fa74f7…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>705b49336149…</code> <code>a1c0fe3201e5…</code> <code>f2ceaa01dc07…</code> <code>d26714898960…</code> <code>176484652f70…</code> <code>daf0bfe2c0eb…</code> <code>52d8ec9c7751…</code> <code>16ea843ac6d9…</code> <code>73e33beb0a63…</code> <code>b1aeef3e766c…</code> <code>c4994b1f6e8f…</code> <code>355d6a03e431…</code> <code>102f60d3e338…</code> <code>c024af6d6635…</code> <code>9fb37fc8dc95…</code> <code>749068e72f0c…</code> <code>795adee4f74b…</code> <code>1f24e08c53af…</code> <code>f670cbc41e5c…</code> <code>128d20259ad4…</code> <code>ece27bd8889c…</code> </p>
 </div>
 
 <div class="finding crit">
@@ -163,7 +163,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Appending a single quote to the &#34;id&#34; parameter produced a database error, indicating the value is concatenated into a SQL statement.</p>
 <p class="sub"><b>Verification:</b> sqli-error-break-fix — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Use parameterised queries / prepared statements; never build SQL by string concatenation.</p>
-<p class="sub"><b>Evidence:</b> <code>cd1b917f892e…</code> <code>b9664341bb27…</code> <code>e4f587e0bd3a…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>dd79e7eeaa8f…</code> <code>dd29393d6e55…</code> <code>812bf7978c85…</code> </p>
 </div>
 
 <div class="finding crit">
@@ -177,7 +177,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Input in the &#34;name&#34; parameter is evaluated as a server-side template expression (arithmetic was computed), which commonly leads to remote code execution.</p>
 <p class="sub"><b>Verification:</b> ssti-arithmetic-eval — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Never render user input as a template. Use logic-less templates or strict sandboxing, and pass user data only as bound values.</p>
-<p class="sub"><b>Evidence:</b> <code>d96e6b9bbfa9…</code> <code>eecd44a2a390…</code> <code>ec8314dda8dd…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>a194ee7072f7…</code> <code>e03f96dd9c97…</code> <code>3cdd940d1f1b…</code> </p>
 </div>
 
 <div class="finding high">
@@ -191,7 +191,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>c577afbacb20…</code> <code>fd5cad382d0d…</code> <code>12f7c89f33d3…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>2b5e2aa64033…</code> <code>d4e2d2e9dc5b…</code> <code>abe80223de57…</code> </p>
 </div>
 
 <div class="finding high">
@@ -205,7 +205,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>e702f065a64f…</code> <code>97d04d743ead…</code> <code>59b1e53dde4c…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>8b0889dd1c07…</code> <code>80c3104f7254…</code> <code>28ca1814a142…</code> </p>
 </div>
 
 <div class="finding high">
@@ -219,7 +219,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>90b3f117dfe6…</code> <code>722deed56991…</code> <code>07f4fe73db99…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>9608ee79957d…</code> <code>2dc0dc72094b…</code> <code>b916ac095ab6…</code> </p>
 </div>
 
 <div class="finding high">
@@ -233,7 +233,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>b55037000198…</code> <code>d940327284c9…</code> <code>70a723915765…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4686fe6ea45d…</code> <code>f26b6adbe7f7…</code> <code>5382ab82488f…</code> </p>
 </div>
 
 <div class="finding high">
@@ -247,7 +247,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>ac812daa1a1e…</code> <code>57eb4f1bbbab…</code> <code>7499db43887e…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>37bcbf6b2d0a…</code> <code>64af840d88c0…</code> <code>e9ca0161fc1e…</code> </p>
 </div>
 
 <div class="finding high">
@@ -261,7 +261,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>f8ff1aaacd63…</code> <code>5093aaaca767…</code> <code>4509a42112fa…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>ea232beb0e9c…</code> <code>9dbde69d7eab…</code> <code>b3d5b1d11a0a…</code> </p>
 </div>
 
 <div class="finding high">
@@ -275,7 +275,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The server reflects an attacker-controlled Origin AND allows credentials, so a malicious site can read authenticated responses.</p>
 <p class="sub"><b>Verification:</b> cors-origin-reflection — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Echo only an allowlist of trusted origins; never combine a reflected origin with Access-Control-Allow-Credentials: true.</p>
-<p class="sub"><b>Evidence:</b> <code>04579271789b…</code> <code>498e184f9a08…</code> <code>989fc187ee4c…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>1c3d3b6d4e47…</code> <code>ab52162d8ac0…</code> <code>84eb61354e27…</code> </p>
 </div>
 
 <div class="finding high">
@@ -289,7 +289,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>3e0cb6c2715c…</code> <code>9e5cb59b10b0…</code> <code>137e698064f9…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>7b698af46d1e…</code> <code>d477fed4c6d7…</code> <code>6a4b7bf2e5a5…</code> </p>
 </div>
 
 <div class="finding high">
@@ -303,7 +303,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>940cd03d1aec…</code> <code>e28dfa0ce5cf…</code> <code>fa8987e05e7b…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>58eefe6ff705…</code> <code>8c42a0b0292b…</code> <code>adf07fe6a4f6…</code> </p>
 </div>
 
 <div class="finding high">
@@ -317,7 +317,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>e4c2fc080aa2…</code> <code>1e035c42468a…</code> <code>c30d07d96d04…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>772dcfd61af9…</code> <code>6932aec09a58…</code> <code>046c1c6a27f6…</code> </p>
 </div>
 
 <div class="finding high">
@@ -331,7 +331,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>b5cec31f45e9…</code> <code>6851a866c7ec…</code> <code>010b1bf9b931…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>f6143e43e552…</code> <code>49304409584e…</code> <code>cf03394c5f9b…</code> </p>
 </div>
 
 <div class="finding high">
@@ -345,7 +345,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>62d83d48c622…</code> <code>dfea83ca07d7…</code> <code>4b29a341c17d…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>392d3668aa4b…</code> <code>ab89cf1ccd90…</code> <code>b4a3b818b812…</code> </p>
 </div>
 
 <div class="finding high">
@@ -359,7 +359,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>ad966626864c…</code> <code>5acf2fcd5ca2…</code> <code>b7d1afe9c80c…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>00ae9b538031…</code> <code>b0ee96cfe893…</code> <code>7edaa933d281…</code> </p>
 </div>
 
 <div class="finding high">
@@ -373,7 +373,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The application issues a JSON Web Token whose header algorithm is &#34;none&#34;: the token is unsigned, so any client can forge a token with arbitrary claims and be accepted as any user.</p>
 <p class="sub"><b>Verification:</b> jwt-alg-none — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Reject tokens with alg:none; pin the expected algorithm server-side and verify the signature with a secret or public key.</p>
-<p class="sub"><b>Evidence:</b> <code>e671b742839c…</code> <code>d7c7a13ec4cd…</code> <code>e0003ff4657a…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>7b6907858c48…</code> <code>6b46e1ce79b1…</code> <code>5468e3560b52…</code> </p>
 </div>
 
 <div class="finding high">
@@ -387,7 +387,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Input in the &#34;name&#34; parameter is reflected into the HTML response without encoding the &lt; &gt; &#39; &#34; characters, allowing script injection.</p>
 <p class="sub"><b>Verification:</b> reflected-marker-unencoded — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Context-encode all user input on output (HTML entity encoding for body context) and apply a strict Content-Security-Policy.</p>
-<p class="sub"><b>Evidence:</b> <code>c90af8bf98e0…</code> <code>d6d1b71deb12…</code> <code>6782a52a323b…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>04735f41c68c…</code> <code>4d039f11bdac…</code> <code>2b590f2c5f20…</code> </p>
 </div>
 
 <div class="finding high">
@@ -401,7 +401,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Input in the &#34;q&#34; parameter is reflected into the HTML response without encoding the &lt; &gt; &#39; &#34; characters, allowing script injection.</p>
 <p class="sub"><b>Verification:</b> reflected-marker-unencoded — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Context-encode all user input on output (HTML entity encoding for body context) and apply a strict Content-Security-Policy.</p>
-<p class="sub"><b>Evidence:</b> <code>84e7b165de2c…</code> <code>71ee7a6bc321…</code> <code>1128397b3d22…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>8dfa11ae92ce…</code> <code>2cabbb41ab67…</code> <code>9475906988bb…</code> </p>
 </div>
 
 <div class="finding high">
@@ -415,7 +415,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The response body contains an AWS access key id — live secret material served to any client, usable for direct compromise of the systems it authenticates to.</p>
 <p class="sub"><b>Verification:</b> secret-pattern-match — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Remove the secret from the response and the codebase, then rotate it; keep secrets in a server-side secret store and never render them to clients.</p>
-<p class="sub"><b>Evidence:</b> <code>8c7ef65dce56…</code> <code>ae23d984b81a…</code> <code>7edb11c20a66…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>d16a52a53e11…</code> <code>e0e48a931476…</code> <code>907789ca9f8d…</code> </p>
 </div>
 
 <div class="finding high">
@@ -429,7 +429,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The &#34;url&#34; parameter is fetched server-side: supplying a URL made the server issue a request to an attacker-controlled host. This can reach internal services, cloud metadata, and other hosts the server can route to.</p>
 <p class="sub"><b>Verification:</b> ssrf-oob-callback — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Do not fetch arbitrary user-supplied URLs. Resolve and validate the host against an allowlist, reject private/link-local/metadata addresses after DNS resolution, disable redirects, and fetch through an egress proxy that enforces the allowlist.</p>
-<p class="sub"><b>Evidence:</b> <code>61c753c9c9b9…</code> <code>f096545dda55…</code> <code>4c99df5c2194…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>861fa84d3fc9…</code> <code>a9e82edbcf76…</code> <code>93bd5a45d9bb…</code> </p>
 </div>
 
 <div class="finding med">
@@ -443,7 +443,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>The &#34;next&#34; parameter redirects to an arbitrary external host, usable for phishing and OAuth token theft.</p>
 <p class="sub"><b>Verification:</b> redirect-location-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Validate redirect targets against an allowlist of internal paths; never redirect to a raw user-supplied URL.</p>
-<p class="sub"><b>Evidence:</b> <code>3bca7097a3ff…</code> <code>edd7c0a78d23…</code> <code>c62acdda2f8f…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>e24806b4997f…</code> <code>e8723913b567…</code> <code>173f1c47ecea…</code> </p>
 </div>
 
 <div class="finding low">
@@ -457,7 +457,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>765a36ac54cc…</code> <code>c521762b113c…</code> <code>3a0af09e29a8…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>475ca288cf40…</code> <code>df943817b0f8…</code> <code>26b6accd52cf…</code> </p>
 </div>
 
 <div class="finding low">
@@ -471,7 +471,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>91ede4dddb20…</code> <code>b3b3f87f5492…</code> <code>4bf3496b08f8…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>c0a429e6b65a…</code> <code>f23ead6bb71c…</code> <code>7c6d7b5d5ac8…</code> </p>
 </div>
 
 <div class="finding low">
@@ -485,7 +485,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>2ba26fe4a8d8…</code> <code>3d4d9b4e118e…</code> <code>78007b5b352e…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>e252ad71356b…</code> <code>f2d1f12b7b2e…</code> <code>61f485f4be86…</code> </p>
 </div>
 
 <div class="finding low">
@@ -499,7 +499,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>a59636c784a9…</code> <code>c64a4759e1ac…</code> <code>6c74bb8774e2…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4c0471f6f63b…</code> <code>ca5d269fb21e…</code> <code>64b0a31bc9ce…</code> </p>
 </div>
 
 <div class="finding low">
@@ -513,7 +513,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>0ee7b4dfa07d…</code> <code>8e7ec26c1a9a…</code> <code>20c6f45712ba…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>37e989c680c9…</code> <code>0a8f01e45d74…</code> <code>40c9a34e0fd8…</code> </p>
 </div>
 
 <div class="finding low">
@@ -527,7 +527,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>2a0992f9b7aa…</code> <code>3a1aac57d358…</code> <code>f0bf9f767770…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>f10fc17689e9…</code> <code>6848a18b6940…</code> <code>78eb0ea1d54e…</code> </p>
 </div>
 
 <div class="finding low">
@@ -541,7 +541,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Cookie &#34;session&#34; was set without the HttpOnly, SameSite attribute(s).</p>
 <p class="sub"><b>Verification:</b> cookie-flags-replay — reproduced with a fresh random marker; benign control did not trigger</p>
 <p><b>Remediation:</b> Set Secure, HttpOnly and SameSite on session cookies.</p>
-<p class="sub"><b>Evidence:</b> <code>fe4f28d0b5b7…</code> <code>9415098bbee4…</code> <code>7bc0bc172800…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>7f2b6fc5e2b6…</code> <code>43b5262e5da5…</code> <code>7648195dc483…</code> </p>
 </div>
 
 <div class="finding low">
@@ -555,7 +555,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>bb7d6a0dd6ce…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>0b34c13781eb…</code> </p>
 </div>
 
 <div class="finding low">
@@ -569,7 +569,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>28539a82e182…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4e9767a1f873…</code> </p>
 </div>
 
 <div class="finding low">
@@ -583,7 +583,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>f47cf78e702f…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>f5a4ab98e2d8…</code> </p>
 </div>
 
 <div class="finding low">
@@ -597,7 +597,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>e2f8af745a40…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>024451ac18a5…</code> </p>
 </div>
 
 <div class="finding low">
@@ -611,7 +611,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>8832f539e578…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>15c46b153080…</code> </p>
 </div>
 
 <div class="finding low">
@@ -625,7 +625,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>687fd682cde5…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>d1dc9fee3d3e…</code> </p>
 </div>
 
 <div class="finding low">
@@ -639,7 +639,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>No Content-Security-Policy was returned, removing a key defence-in-depth control against injected script.</p>
 
 <p><b>Remediation:</b> Define a Content-Security-Policy; start in report-only mode and tighten script-src.</p>
-<p class="sub"><b>Evidence:</b> <code>9a379f15ce33…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4f23ef341af7…</code> </p>
 </div>
 
 <div class="finding low">
@@ -653,7 +653,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>bb7d6a0dd6ce…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>0b34c13781eb…</code> </p>
 </div>
 
 <div class="finding low">
@@ -667,7 +667,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>28539a82e182…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4e9767a1f873…</code> </p>
 </div>
 
 <div class="finding low">
@@ -681,7 +681,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>f47cf78e702f…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>f5a4ab98e2d8…</code> </p>
 </div>
 
 <div class="finding low">
@@ -695,7 +695,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>e2f8af745a40…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>024451ac18a5…</code> </p>
 </div>
 
 <div class="finding low">
@@ -709,7 +709,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>8832f539e578…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>15c46b153080…</code> </p>
 </div>
 
 <div class="finding low">
@@ -723,7 +723,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>687fd682cde5…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>d1dc9fee3d3e…</code> </p>
 </div>
 
 <div class="finding low">
@@ -737,7 +737,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>Neither X-Frame-Options nor a CSP frame-ancestors directive was returned; the page can be framed.</p>
 
 <p><b>Remediation:</b> Set &#39;X-Frame-Options: DENY&#39; or a CSP &#39;frame-ancestors&#39; directive.</p>
-<p class="sub"><b>Evidence:</b> <code>9a379f15ce33…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4f23ef341af7…</code> </p>
 </div>
 
 <div class="finding info">
@@ -751,7 +751,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>bb7d6a0dd6ce…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>0b34c13781eb…</code> </p>
 </div>
 
 <div class="finding info">
@@ -765,7 +765,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>28539a82e182…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4e9767a1f873…</code> </p>
 </div>
 
 <div class="finding info">
@@ -779,7 +779,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>f47cf78e702f…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>f5a4ab98e2d8…</code> </p>
 </div>
 
 <div class="finding info">
@@ -793,7 +793,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>e2f8af745a40…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>024451ac18a5…</code> </p>
 </div>
 
 <div class="finding info">
@@ -807,7 +807,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>8832f539e578…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>15c46b153080…</code> </p>
 </div>
 
 <div class="finding info">
@@ -821,7 +821,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>687fd682cde5…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>d1dc9fee3d3e…</code> </p>
 </div>
 
 <div class="finding info">
@@ -835,8 +835,8 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p>X-Content-Type-Options: nosniff was not returned; browsers may MIME-sniff responses.</p>
 
 <p><b>Remediation:</b> Return &#39;X-Content-Type-Options: nosniff&#39;.</p>
-<p class="sub"><b>Evidence:</b> <code>9a379f15ce33…</code> </p>
+<p class="sub"><b>Evidence:</b> <code>4f23ef341af7…</code> </p>
 </div>
 
-<footer>Generated by provenstrike 0.1.0 — autonomous, evidence-backed penetration testing. Findings marked “confirmed” were reproduced with a fresh random marker and a passing negative control.</footer>
+<footer>Generated by provenstrike 0.5.0 — autonomous, evidence-backed penetration testing. Findings marked “confirmed” were reproduced with a fresh random marker and a passing negative control.</footer>
 </div></body></html>
