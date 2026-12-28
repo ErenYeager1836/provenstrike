@@ -61,7 +61,7 @@ jobs:
 
           **Install**
           ```
-          go install github.com/ErenYeager1836/provenstrike/cmd/provenstrike@VERSION
+          go install github.com/ErenYeager1836/provenstrike/cmd/provenstrike@vVERSION
           ```
           or pull the container image:
           ```
