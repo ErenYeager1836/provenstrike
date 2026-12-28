@@ -9,7 +9,8 @@ Nothing is reported that provenstrike could not reproduce on demand.
 
 [![Release](https://img.shields.io/github/v/release/ErenYeager1836/provenstrike?sort=semver&color=brightgreen)](https://github.com/ErenYeager1836/provenstrike/releases/latest)
 [![CI](https://github.com/ErenYeager1836/provenstrike/actions/workflows/ci.yml/badge.svg)](https://github.com/ErenYeager1836/provenstrike/actions/workflows/ci.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/ErenYeager1836/provenstrike)](https://goreportcard.com/report/github.com/ErenYeager1836/provenstrike)
+[![Go Reference](https://pkg.go.dev/badge/github.com/ErenYeager1836/provenstrike.svg)](https://pkg.go.dev/github.com/ErenYeager1836/provenstrike)
+[![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](go.mod)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ErenYeager1836/provenstrike)](go.mod)
 
