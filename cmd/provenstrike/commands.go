@@ -142,6 +142,7 @@ func printText(rep report.Report) {
 	fmt.Printf("\nprovenstrike %s — engagement %s\n", rep.Version, rep.Engagement.ID)
 	fmt.Printf("targets: %s\n", strings.Join(rep.Targets, ", "))
 	fmt.Printf("evidence ledger head: %s\n\n", rep.LedgerHead)
+	fmt.Printf("EXECUTIVE SUMMARY: %s\n\n", rep.Executive())
 	order := []string{"critical", "high", "medium", "low", "info"}
 	parts := make([]string, 0, len(order))
 	for _, s := range order {

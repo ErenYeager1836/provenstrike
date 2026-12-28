@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Four new attack-chain compositions:** *server compromise* (SSTI → remote
+  code execution on an authenticated app), *cross-origin data theft* (a
+  credentialed, origin-reflecting CORS policy on an authenticated app), and
+  richer *credential-leak* / *credential-store* paths fed by the new detectors.
+  The engine now chains through a `remote-code-execution` capability, so an SSTI
+  can also compose into file-read → secret → credential-leak paths.
+- **Secret-material detector** (`secret-exposure`): scans response bodies for
+  high-confidence secret shapes (AWS/Google keys, Slack/Stripe/GitHub tokens,
+  private-key blocks) and confirms by structural replay against a
+  non-existent-sibling control. Grants the correlation engine `secret-material`.
+- **Unsigned-JWT detector** (`jwt-weakness`): flags an `alg:none` (unsigned) JWT
+  issued by the app — forgeable by construction — confirmed by re-observing the
+  unsigned token on replay. Grants a session foothold, so it composes like the
+  session-handling findings (e.g. into a cross-tenant breach with an IDOR).
+- **Cookie-flag findings are now replay-confirmed.** `insecure-cookie` carries a
+  structural-replay recipe, so a script-readable (HttpOnly-less) cookie reaches
+  `confirmed` and can serve as a chain hop — making the XSS → cookie → account-
+  takeover chain fire on real runs, not just in theory.
+- **Impact-first executive summary** at the top of the text, Markdown and HTML
+  reports (`Report.Executive`): leads with the most severe correlated attack
+  chain, or the most severe standalone finding when none chain.
+- **Bundled demo** (`docs/demo/`): a deliberately vulnerable loopback app and
+  `run.sh` that scans it and writes a self-contained showcase HTML report; a real
+  committed `sample-report.html` demonstrates the correlated chains end to end.
+
+### Notes
+- Denial-of-service probes (e.g. GraphQL query batching/amplification) and
+  write-based probes (e.g. state-mutating mass-assignment) remain deliberately
+  out of scope: every detector makes only idempotent, reproducible observations.
+
 ## [0.4.0] - 2026-12-26
 
 provenstrike stops at listing findings no longer: it now proves how they

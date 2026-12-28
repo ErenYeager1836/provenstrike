@@ -61,6 +61,10 @@ code{background:#0b0e14;border:1px solid var(--line);border-radius:6px;padding:1
 .hops li::before{counter-increment:hop;content:counter(hop);position:absolute;left:-13px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--crit);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .hops .role{display:inline-block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:6px}
 .impact{margin:12px 0 0;padding:10px 12px;background:rgba(255,77,109,.1);border-radius:8px}
+.exec{border:1px solid var(--acc);border-left-width:4px;border-radius:12px;padding:16px 20px;margin:16px 0;background:linear-gradient(180deg,rgba(124,92,255,.1),transparent)}
+.exec.exec-chain{border-color:var(--crit);background:linear-gradient(180deg,rgba(255,77,109,.1),transparent)}
+.exec-label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:6px}
+.exec p{margin:0;font-size:16px;font-weight:600}
 a{color:var(--low)}
 footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
 </style></head><body><div class="wrap">
@@ -71,6 +75,10 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid va
 <p style="margin:0" class="sub">Targets: {{range .Targets}}<code>{{.}}</code> {{end}}</p>
 <p style="margin:10px 0 0">Evidence ledger head: <span class="ledger">{{.LedgerHead}}</span></p>
 <p style="margin:4px 0 0" class="sub">Run <code>provenstrike verify</code> against the ledger; a matching head proves no entry was altered.</p>
+</div>
+<div class="exec {{if .Chains}}exec-chain{{end}}">
+<span class="exec-label">Executive summary</span>
+<p>{{.Executive}}</p>
 </div>
 <div class="counts">
 <div class="count crit"><b>{{index .Counts "critical"}}</b><span>critical</span></div>

@@ -178,7 +178,8 @@ confirmed finding `provides` abstract capabilities (`script-execution-in-origin`
 `cross-user-object-read`, `sql-execution`, `server-side-request-egress`, …). A
 curated set of composition rules maps sets of capabilities to a new one
 (`sql-execution` → `database-read`; `database-read` + `authenticated-application`
-→ `credential-store-compromise`). `solve` seeds the capabilities the findings
+→ `credential-store-compromise`; `server-template-evaluation` → `remote-code-execution`
+→ `server-compromise`). `solve` seeds the capabilities the findings
 grant and applies the rules to a fixed point; for every *terminal* capability
 reached it walks the derivation back to the confirmed findings that produced it,
 ordered entry→impact. Because it chains capabilities rather than finding-type
@@ -206,8 +207,13 @@ agree. The rule set is curated on purpose: an unsound chain is worse than none.
 Each detector implements a small interface (`Key`, `Severity`, `NeedsParams`,
 `Run`) and, for active checks, returns candidates carrying a Recipe. Built-ins
 cover reflected XSS, error-based SQLi, SSTI, path traversal / LFI, CRLF, open
-redirect, CORS, SSRF (out-of-band), exposed files, directory listing, security
-headers, cookie flags and session-id-in-URL. A **GraphQL** detector discovers an
+redirect, CORS, SSRF (out-of-band), exposed files, response-body secret material
+(cloud keys, provider tokens, private-key blocks), unsigned (`alg:none`) JWTs,
+directory listing, security headers, cookie flags and session-id-in-URL. The
+secret-material, JWT and cookie-flag detectors confirm by *structural replay*:
+the property (a key in the body, an `alg:none` header, a cookie still lacking a
+flag) is re-observed on a fresh fetch, so these deterministic findings reach
+`confirmed` and can act as chain hops. A **GraphQL** detector discovers an
 endpoint (at the target or the usual paths from the site root) and checks
 introspection and field-suggestion disclosure, each replay-verified with a
 benign control; it performs no batching/aliasing amplification (DoS) probes.

@@ -51,6 +51,27 @@ func Build(version, goal string, p *scope.Policy, head, ledgerFile string, fs *f
 	}
 }
 
+// Executive returns a one-line, impact-first headline for the run: the most
+// severe correlated attack chain if any were found, otherwise the most severe
+// standalone finding. It is what a reader should see first.
+func (r Report) Executive() string {
+	if len(r.Chains) > 0 {
+		c := r.Chains[0] // chains are sorted most-severe first
+		return fmt.Sprintf("%s (%s) on %s — %s", c.Title, c.Severity, c.Asset, c.Impact)
+	}
+	order := []string{"critical", "high", "medium", "low"}
+	for _, s := range order {
+		if n := r.Counts[s]; n > 0 {
+			plural := ""
+			if n != 1 {
+				plural = "s"
+			}
+			return fmt.Sprintf("%d %s-severity finding%s; no multi-step attack chain was correlated.", n, s, plural)
+		}
+	}
+	return "No findings."
+}
+
 // JSON writes the report as indented JSON.
 func (r Report) JSON(w io.Writer) error {
 	enc := json.NewEncoder(w)
@@ -68,6 +89,16 @@ func (r Report) Markdown(w io.Writer) error {
 	fmt.Fprintf(b, "**Generated:** %s · **Tool:** %s %s\n\n", r.Generated, r.Tool, r.Version)
 	fmt.Fprintf(b, "**Evidence ledger head:** `%s`\n\n", r.LedgerHead)
 	fmt.Fprintf(b, "Verify the evidence log with `provenstrike verify` — if the reported head matches, no entry was altered.\n\n")
+
+	fmt.Fprintf(b, "## Executive summary\n\n")
+	fmt.Fprintf(b, "**%s**\n\n", r.Executive())
+	if len(r.Chains) > 0 {
+		fmt.Fprintf(b, "%d attack chain(s) were correlated from confirmed findings, ranked by impact:\n\n", len(r.Chains))
+		for i, c := range r.Chains {
+			fmt.Fprintf(b, "%d. **%s** — %s on `%s` (%d confirmed hops)\n", i+1, c.Title, c.Severity, c.Asset, len(c.Steps))
+		}
+		fmt.Fprintf(b, "\n")
+	}
 
 	fmt.Fprintf(b, "## Summary\n\n")
 	order := []string{"critical", "high", "medium", "low", "info"}

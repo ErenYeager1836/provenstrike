@@ -108,29 +108,34 @@ func Correlate(all []finding.Finding) []Chain {
 type capability string
 
 const (
-	capScriptInOrigin capability = "script-execution-in-origin"
-	capCookieReadable capability = "script-readable-session-cookie"
-	capFoothold       capability = "foothold-session"
-	capCrossUserRead  capability = "cross-user-object-read"
-	capSQLExec        capability = "sql-execution"
-	capSSRF           capability = "server-side-request-egress"
-	capOpenRedirect   capability = "open-redirect-primitive"
-	capFileRead       capability = "local-file-read"
-	capSecretMaterial capability = "secret-material"
-	capAuthApp        capability = "authenticated-application" // context only
+	capScriptInOrigin  capability = "script-execution-in-origin"
+	capCookieReadable  capability = "script-readable-session-cookie"
+	capFoothold        capability = "foothold-session"
+	capCrossUserRead   capability = "cross-user-object-read"
+	capSQLExec         capability = "sql-execution"
+	capSSRF            capability = "server-side-request-egress"
+	capOpenRedirect    capability = "open-redirect-primitive"
+	capFileRead        capability = "local-file-read"
+	capSecretMaterial  capability = "secret-material"
+	capCrossOriginRead capability = "cross-origin-authenticated-read"
+	capTemplateEval    capability = "server-template-evaluation"
+	capAuthApp         capability = "authenticated-application" // context only
 
 	// derived (intermediate)
 	capSessionTheft capability = "session-theft"
 	capDBRead       capability = "database-read"
 	capSSRFBypass   capability = "allowlist-bypassed-ssrf"
+	capRCE          capability = "remote-code-execution"
 
 	// terminal (reportable impact)
-	capAccountTakeover capability = "account-takeover"
-	capTenantBreach    capability = "cross-tenant-data-breach"
-	capCredStore       capability = "credential-store-compromise"
-	capInternalAccess  capability = "internal-network-access"
-	capPhishing        capability = "credential-phishing"
-	capCredLeak        capability = "credential-leak"
+	capAccountTakeover  capability = "account-takeover"
+	capTenantBreach     capability = "cross-tenant-data-breach"
+	capCredStore        capability = "credential-store-compromise"
+	capInternalAccess   capability = "internal-network-access"
+	capPhishing         capability = "credential-phishing"
+	capCredLeak         capability = "credential-leak"
+	capServerCompromise capability = "server-compromise"
+	capCrossOriginData  capability = "cross-origin-data-theft"
 )
 
 // contextCaps are capabilities that only corroborate (never an entry exploit):
@@ -140,16 +145,18 @@ var contextCaps = map[capability]bool{capAuthApp: true}
 // capDesc describes, attacker-side, what a primitive capability grants. Used to
 // narrate the finding that provides it.
 var capDesc = map[capability]string{
-	capScriptInOrigin: "runs attacker-controlled script in a victim's browser within this origin",
-	capCookieReadable: "leaves the session cookie readable from script (no HttpOnly), so it can be stolen",
-	capFoothold:       "lets an attacker obtain or hold onto a valid authenticated session",
-	capCrossUserRead:  "returns other users' objects by identifier — object ownership is not enforced",
-	capSQLExec:        "runs attacker-controlled SQL against the application's database",
-	capSSRF:           "makes the server issue attacker-controlled outbound requests",
-	capOpenRedirect:   "redirects users from a trusted URL to an attacker-chosen destination",
-	capFileRead:       "reads arbitrary files from the server's filesystem",
-	capSecretMaterial: "discloses secret material (configuration, source, or dotfiles)",
-	capAuthApp:        "confirms this host runs an authenticated, multi-user session",
+	capScriptInOrigin:  "runs attacker-controlled script in a victim's browser within this origin",
+	capCookieReadable:  "leaves the session cookie readable from script (no HttpOnly), so it can be stolen",
+	capFoothold:        "lets an attacker obtain or hold onto a valid authenticated session",
+	capCrossUserRead:   "returns other users' objects by identifier — object ownership is not enforced",
+	capSQLExec:         "runs attacker-controlled SQL against the application's database",
+	capSSRF:            "makes the server issue attacker-controlled outbound requests",
+	capOpenRedirect:    "redirects users from a trusted URL to an attacker-chosen destination",
+	capFileRead:        "reads arbitrary files from the server's filesystem",
+	capSecretMaterial:  "discloses secret material (configuration, source, keys, or dotfiles)",
+	capCrossOriginRead: "lets a malicious website read this origin's authenticated responses — the CORS policy reflects an arbitrary origin and allows credentials",
+	capTemplateEval:    "evaluates attacker-supplied server-side template expressions, the foothold for server-side code execution",
+	capAuthApp:         "confirms this host runs an authenticated, multi-user session",
 }
 
 // provides returns the capabilities a confirmed finding grants.
@@ -175,8 +182,21 @@ func provides(f finding.Finding) []capability {
 		return []capability{capOpenRedirect}
 	case "path-traversal":
 		return []capability{capFileRead}
-	case "exposed-file":
+	case "exposed-file", "secret-exposure":
 		return []capability{capSecretMaterial}
+	case "ssti":
+		return []capability{capTemplateEval}
+	case "cors-misconfiguration":
+		// Only a credentialed, origin-reflecting policy lets another site read
+		// authenticated responses; a reflect-only policy is not a chain primitive.
+		if strings.Contains(f.Summary, "credential") {
+			return []capability{capCrossOriginRead}
+		}
+		return nil
+	case "jwt-weakness":
+		// An unsigned (alg:none) session token is forgeable, so it is a session
+		// foothold on an authenticated application, like the session-family findings.
+		return []capability{capFoothold, capAuthApp}
 	}
 	return nil
 }
@@ -213,6 +233,14 @@ var rules = []compRule{
 		"the file read retrieves configuration and secret files"},
 	{"secrets-are-credentials", []capability{capSecretMaterial, capAuthApp}, capCredLeak,
 		"the disclosed secrets belong to an authenticated application and are likely to include live credentials"},
+	{"ssti-yields-rce", []capability{capTemplateEval}, capRCE,
+		"the evaluated template expression is escalated to arbitrary code execution on the server"},
+	{"rce-reads-files", []capability{capRCE}, capFileRead,
+		"the code-execution primitive reads arbitrary files, including application source and configuration"},
+	{"rce-is-server-compromise", []capability{capRCE, capAuthApp}, capServerCompromise,
+		"code execution on the host behind an authenticated application yields full control of the server and the data it holds"},
+	{"cors-reads-authenticated-data", []capability{capCrossOriginRead, capAuthApp}, capCrossOriginData,
+		"a malicious origin uses the credentialed CORS policy to read a logged-in victim's authenticated responses from this application"},
 }
 
 // terminals are the capabilities worth reporting as an impact, with the chain's
@@ -253,6 +281,16 @@ var terminals = map[capability]terminal{
 		title:    "Credential leak from an exposed secret on an authenticated app",
 		severity: finding.High,
 		impact:   "Secrets disclosed from this authenticated application are likely to include database or session credentials, enabling direct compromise.",
+	},
+	capServerCompromise: {
+		title:    "Server compromise via template injection to code execution",
+		severity: finding.Critical,
+		impact:   "Server-side template injection is escalated to arbitrary code execution, giving an attacker full control of the application server and all the data it holds.",
+	},
+	capCrossOriginData: {
+		title:    "Cross-origin theft of authenticated data via CORS",
+		severity: finding.High,
+		impact:   "A malicious website can read this application's authenticated responses in a logged-in victim's browser, exfiltrating their private data across origins.",
 	},
 }
 

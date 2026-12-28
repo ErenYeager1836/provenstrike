@@ -84,6 +84,8 @@ func Default() *Registry {
 		SessionInURL{},
 		ExposedFiles{},
 		DirectoryListing{},
+		SecretExposure{},
+		JWTWeakness{},
 		GraphQL{},
 	)
 }

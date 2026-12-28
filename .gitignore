@@ -14,3 +14,8 @@ ci-report.json
 
 # Local run history store (scan diffing)
 .provenstrike/
+
+# Demo: commit only the showcase HTML; ledgers and JSON are regenerable
+docs/demo/sample-report.json
+docs/demo/*.ledger.jsonl
+docs/demo/*.ledger.jsonl.json

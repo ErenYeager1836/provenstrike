@@ -98,14 +98,43 @@ func (d CookieFlags) Run(ctx context.Context, c *probe.Client, t Target) ([]find
 		if len(missing) == 0 {
 			continue
 		}
-		out = append(out, finding.Candidate{
+		cand := finding.Candidate{
 			Type: "insecure-cookie", Title: "Cookie missing " + strings.Join(missing, "/") + " flag",
 			Severity: finding.Low, CWE: "CWE-614", OWASP: "A05:2021",
 			Asset: hostOf(t.URL), Location: t.URL, Param: name,
 			Summary:     fmt.Sprintf("Cookie %q was set without the %s attribute(s).", name, strings.Join(missing, ", ")),
 			Remediation: "Set Secure, HttpOnly and SameSite on session cookies.",
 			Evidence:    []string{ex.ID},
-		})
+		}
+		// The missing-flag property is a deterministic property of the reissued
+		// cookie, so it is replay-confirmable: on a fresh fetch the same cookie is
+		// set and still lacks the attribute(s). This is what lets the correlation
+		// engine use a script-readable (HttpOnly-less) cookie as a chain hop.
+		name, https := name, https
+		cand.Verify = &finding.Recipe{
+			Kind: "cookie-flags-replay",
+			Inject: func(string) (string, string, map[string]string, string) {
+				return "GET", t.URL, nil, ""
+			},
+			Trigger: func(_ string, _ int, header func(string) string, _ string) bool {
+				return cookieStillInsecure(header("Set-Cookie"), name, https)
+			},
+		}
+		out = append(out, cand)
 	}
 	return out, nil
+}
+
+// cookieStillInsecure reports whether the named cookie in a Set-Cookie header is
+// still set and still missing at least one protective attribute.
+func cookieStillInsecure(setCookie, name string, https bool) bool {
+	cn, _, _ := strings.Cut(setCookie, "=")
+	if !strings.EqualFold(strings.TrimSpace(cn), name) {
+		return false
+	}
+	low := strings.ToLower(setCookie)
+	if https && !strings.Contains(low, "secure") {
+		return true
+	}
+	return !strings.Contains(low, "httponly") || !strings.Contains(low, "samesite")
 }

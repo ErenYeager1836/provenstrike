@@ -200,6 +200,8 @@ dependency. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | Open redirect | medium | `Location` replay to a random host + relative-path control |
 | CORS misconfiguration | high/medium | random origin reflected into ACAO |
 | Exposed files (`.env`, `.git`, …) | crit/high | content match + non-existent-sibling control |
+| Secret material in responses (cloud keys, tokens, private keys) | high | shape-specific pattern reappears on replay; non-existent-sibling control does not |
+| Unsigned JWT (`alg:none`) | high | reissued session token is unsigned again on replay — a forgeable token by construction |
 | Security headers (CSP, HSTS, framing, nosniff) | low/info | single-response observation |
 | Insecure cookie flags | low | `Set-Cookie` attribute analysis |
 | Directory listing | low | index signature |
@@ -445,11 +447,43 @@ Composition rules shipped today, all textbook, all host-scoped:
 - **Credential phishing** — an open redirect on a trusted authenticated domain:
   its own URL redirects users to attacker infrastructure for credential/token theft.
 - **Credential leak** — an exposed secret (`.env`, `.git`, a path-traversal file
-  read) on an authenticated app: the disclosed secrets likely include live credentials.
+  read, or a cloud key leaked in a response body) on an authenticated app: the
+  disclosed secrets likely include live credentials.
+- **Server compromise** — server-side template injection escalated to code
+  execution on a host other findings show is an authenticated app: SSTI → RCE →
+  full control of the server and its data.
+- **Cross-origin data theft** — a credentialed, origin-reflecting CORS policy on
+  an authenticated app: a malicious site reads a logged-in victim's responses
+  across origins.
 
-New detectors feed the chains automatically — a finding only has to declare which
-capabilities it grants. Chains appear in the terminal summary, the Markdown and
-HTML reports (a numbered hop path with the realized impact), and the JSON/SARIF output.
+Because the engine chains *capabilities* rather than fixed pairs, a single new
+detector can light up several of these at once: the `alg:none` JWT detector grants
+a session foothold (so it composes into cross-tenant breach just like a session
+flaw), and the response-body secret scanner grants secret material (so it feeds
+credential leak just like an exposed `.env`). New detectors feed the chains
+automatically — a finding only has to declare which capabilities it grants.
+
+> **Deliberately out of scope:** chains and detectors never include denial-of-service
+> (e.g. GraphQL query batching/amplification) or write-based probes (e.g. mass-assignment
+> that mutates state). provenstrike only makes idempotent, reproducible observations, so
+> every finding can be safely replayed under the confirm-or-drop contract.
+
+Chains appear in the terminal summary, an impact-first **executive summary** at the
+top of the Markdown and HTML reports, the numbered hop path with the realized
+impact, and the JSON/SARIF output.
+
+### Try it — the bundled demo
+
+A deliberately vulnerable demo app ships in `docs/demo/`. One command builds the
+CLI, runs the app on loopback, scans it, and writes a self-contained HTML report:
+
+```bash
+bash docs/demo/run.sh      # → docs/demo/sample-report.html
+```
+
+The committed [`docs/demo/sample-report.html`](docs/demo/sample-report.html) is a
+real run: ~a dozen confirmed findings that the engine correlates into several
+named attack chains, each hop pointing back at verifiable ledger evidence.
 
 ## Reports
 
